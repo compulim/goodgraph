@@ -1,5 +1,4 @@
-import { createUndoableArray, Symbol as UndoableSymbol, type UndoableArray } from '@compulim/undoability';
-import { createNodeReference, type NodeReferenceHandle } from './createNodeReference.ts';
+import { createUndoableArray, type UndoableArray } from '@compulim/undoability';
 import { forEachArrayElement, toIndex } from './forEachArrayElement.ts';
 import { type NodeIdentifier } from './schema/NodeIdentifier.ts';
 import { type NodeReference } from './schema/NodeReference.ts';
@@ -8,16 +7,12 @@ import { toCustomPropertyElement } from './toCustomPropertyElement.ts';
 type CustomPropertyValue = boolean | number | string | NodeReference;
 
 type CustomPropertyArray = {
-  /** Internal undoable array, writes are not validated, use `checkpoint()` or `restore()` instead of its symbols. */
+  /** Internal undoable array, writes are not validated, use `[Symbol.checkpoint]()` or `[Symbol.restore]()` on it. */
   readonly array: UndoableArray<CustomPropertyValue>;
-  /** Saves the array and modified node references in it. */
-  readonly checkpoint: () => void;
   /** Removes holes and `undefined` from the array, writes go through the internal undoable array. */
   readonly compact: () => void;
   /** Exposed to userland, element types are validated immediately and atomically, holes and `undefined` are allowed. */
   readonly exposed: CustomPropertyValue[];
-  /** Restores the array and modified node references (including those no longer in the array) to the last checkpoint. */
-  readonly restore: () => void;
 };
 
 type CustomPropertyArrayState = {
@@ -27,8 +22,6 @@ type CustomPropertyArrayState = {
   readonly key: string;
   /** Set when a write may have added holes or `undefined`, only flagged arrays are scanned by `compact()`. */
   mayHaveHoles: boolean;
-  /** Node references with "@id" modified since the last checkpoint or restore, including those no longer attached. */
-  readonly modifiedReferences: Set<NodeReferenceHandle>;
   readonly onWrite: () => void;
 };
 
@@ -38,47 +31,18 @@ type Mutator = (this: unknown, ...args: unknown[]) => unknown;
 const STATE = Symbol('state');
 
 /**
- * Wraps a validated element to be stored in the array, node reference is copied into a new node reference owned by
- * the array, so its "@id" could be modified in-place.
- */
-function wrapElement(
-  state: Pick<CustomPropertyArrayState, 'atId' | 'key' | 'modifiedReferences' | 'onWrite'>,
-  value: CustomPropertyValue
-): CustomPropertyValue {
-  if (typeof value !== 'object') {
-    return value;
-  }
-
-  const { atId, key, modifiedReferences, onWrite } = state;
-
-  return createNodeReference(value['@id'], {
-    atId,
-    key,
-    onWrite: handle => {
-      onWrite();
-      modifiedReferences.add(handle);
-    }
-  }).exposed;
-}
-
-/**
  * Validates the element and returns the element to be written, e.g. node reference is copied.
  *
  * `undefined` is allowed and returned as-is, it may become a hole and should flag the array.
  */
-function toElement(state: CustomPropertyArrayState, value: unknown): CustomPropertyValue | undefined {
-  const { atId, key } = state;
-
+function toElement({ atId, key }: CustomPropertyArrayState, value: unknown): CustomPropertyValue | undefined {
   return typeof value === 'undefined'
     ? undefined
-    : wrapElement(
-        state,
-        toCustomPropertyElement(
-          atId,
-          key,
-          value,
-          () => new TypeError(`Element of "${key}" must be a boolean, number, string, or node reference`)
-        )
+    : toCustomPropertyElement(
+        atId,
+        key,
+        value,
+        () => new TypeError(`Element of "${key}" must be a boolean, number, string, or node reference`)
       );
 }
 
@@ -158,7 +122,7 @@ const MUTATORS: ReadonlyMap<PropertyKey, Mutator> = new Map([
  *
  * - elements must be `boolean`, `number` (except `NaN`), `string`, or node reference (blank node), e.g.
  *   `{ "@id": "_:person-1" }`, node reference must not reference the node itself
- * - node references are copied when written, "@id" of the copy could be modified in-place, validated immediately
+ * - node references are copied into frozen objects when written
  * - mutating methods (e.g. `push()`, `splice()`) validate all new elements before modifying the array
  *
  * Holes and `undefined` are allowed temporarily, e.g. `delete array[0]`, `array[10] = 'x'`, or `array.length = 10`.
@@ -172,11 +136,8 @@ function createCustomPropertyArray(
   values: readonly CustomPropertyValue[],
   onWrite: () => void
 ): CustomPropertyArray {
-  const modifiedReferences = new Set<NodeReferenceHandle>();
-  const array = createUndoableArray<CustomPropertyValue>(
-    values.map(value => wrapElement({ atId, key, modifiedReferences, onWrite }, value))
-  );
-  const state: CustomPropertyArrayState = { array, atId, key, mayHaveHoles: false, modifiedReferences, onWrite };
+  const array = createUndoableArray<CustomPropertyValue>(values);
+  const state: CustomPropertyArrayState = { array, atId, key, mayHaveHoles: false, onWrite };
 
   // 2 layers of traps: this proxy validates, the undoable array saves changes, then they are applied to the array.
   const exposed: CustomPropertyValue[] = new Proxy(array, {
@@ -279,27 +240,7 @@ function createCustomPropertyArray(
     nextIndex === array.length || (array.length = nextIndex);
   };
 
-  const checkpoint = (): void => {
-    array[UndoableSymbol.checkpoint]();
-
-    for (const reference of modifiedReferences) {
-      reference.checkpoint();
-    }
-
-    modifiedReferences.clear();
-  };
-
-  const restore = (): void => {
-    array[UndoableSymbol.restore]();
-
-    for (const reference of modifiedReferences) {
-      reference.restore();
-    }
-
-    modifiedReferences.clear();
-  };
-
-  return { array, checkpoint, compact, exposed, restore };
+  return { array, compact, exposed };
 }
 
 export { createCustomPropertyArray, type CustomPropertyArray, type CustomPropertyValue };
