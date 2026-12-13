@@ -25,6 +25,7 @@ import {
 import { type Node } from './Node.ts';
 import { EMPTY_SET } from './noOp.ts';
 import { nodeIdentifierSchema, type NodeIdentifier } from './schema/NodeIdentifier.ts';
+import { getNodeReferenceAtId, type NodeReferenceOwner, type OwnedNodeReference } from './ownNodeReference.ts';
 import { toCustomPropertyValues } from './toCustomPropertyValues.ts';
 
 /**
@@ -253,6 +254,15 @@ class NodeImpl implements Node {
    * Lazily created and reused across sessions to reduce memory pressure, it is cleared on checkpoint or restore.
    */
   #modifiedCustomKeys: Set<string> | undefined;
+  /**
+   * Node references taken ownership or with "@id" modified since the last checkpoint or restore, including those which
+   * are no longer attached.
+   *
+   * Lazily created and reused across sessions to reduce memory pressure, it is cleared on checkpoint or restore.
+   */
+  #dirtyNodeReferences: Set<OwnedNodeReference> | undefined;
+  /** Owner of node references in custom properties, lazily created. */
+  #nodeReferenceOwner: NodeReferenceOwner | undefined;
 
   static {
     _addPart = (node, key, identifier) => {
@@ -280,7 +290,7 @@ class NodeImpl implements Node {
       if (customProperties) {
         for (const [key, { array }] of customProperties) {
           for (const value of array) {
-            typeof value === 'object' && callback(key, value['@id']);
+            typeof value === 'object' && callback(key, getNodeReferenceAtId(value));
           }
         }
       }
@@ -554,7 +564,7 @@ class NodeImpl implements Node {
   }
 
   #createCustomProperty(key: string, values: readonly CustomPropertyValue[]): CustomPropertyArray {
-    const customPropertyArray = createCustomPropertyArray(this.#atId, key, values, () => {
+    const customPropertyArray = createCustomPropertyArray(this.#getNodeReferenceOwner(), key, values, () => {
       this.#beforeWrite();
 
       (this.#dirtyCustomPropertyArrays ??= new Set()).add(customPropertyArray.array);
@@ -562,6 +572,17 @@ class NodeImpl implements Node {
     });
 
     return customPropertyArray;
+  }
+
+  #getNodeReferenceOwner(): NodeReferenceOwner {
+    return (this.#nodeReferenceOwner ??= {
+      atId: this.#atId,
+      onWrite: reference => {
+        this.#beforeWrite();
+
+        (this.#dirtyNodeReferences ??= new Set()).add(reference);
+      }
+    });
   }
 
   #setCustomProperty(key: string, value: unknown): void {
@@ -581,7 +602,7 @@ class NodeImpl implements Node {
     }
 
     // Elements are read once and validated, the copy is written.
-    const values = toCustomPropertyValues(this.#atId, key, value);
+    const values = toCustomPropertyValues(this.#getNodeReferenceOwner(), key, value);
 
     (this.#modifiedCustomKeys ??= new Set()).add(key);
 
@@ -640,6 +661,16 @@ class NodeImpl implements Node {
       dirtyArrays.clear();
     }
 
+    const dirtyNodeReferences = this.#dirtyNodeReferences;
+
+    if (dirtyNodeReferences?.size) {
+      for (const reference of dirtyNodeReferences) {
+        reference.checkpoint();
+      }
+
+      dirtyNodeReferences.clear();
+    }
+
     this.#modifiedCustomKeys?.clear();
     this.#checkpointedDeleted = this.#deleted;
     this.#checkpointedTemporal = this.#temporal;
@@ -661,6 +692,16 @@ class NodeImpl implements Node {
       }
 
       dirtyArrays.clear();
+    }
+
+    const dirtyNodeReferences = this.#dirtyNodeReferences;
+
+    if (dirtyNodeReferences?.size) {
+      for (const reference of dirtyNodeReferences) {
+        reference.restore();
+      }
+
+      dirtyNodeReferences.clear();
     }
 
     this.#modifiedCustomKeys?.clear();

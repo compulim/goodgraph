@@ -1,6 +1,6 @@
 import { createUndoableArray, type UndoableArray } from '@compulim/undoability';
 import { forEachArrayElement, toIndex } from './forEachArrayElement.ts';
-import { type NodeIdentifier } from './schema/NodeIdentifier.ts';
+import { ownNodeReference, type NodeReferenceOwner } from './ownNodeReference.ts';
 import { type NodeReference } from './schema/NodeReference.ts';
 import { toCustomPropertyElement } from './toCustomPropertyElement.ts';
 
@@ -17,12 +17,12 @@ type CustomPropertyArray = {
 
 type CustomPropertyArrayState = {
   readonly array: UndoableArray<CustomPropertyValue>;
-  /** "@id" of the node owning the custom property. */
-  readonly atId: NodeIdentifier;
   readonly key: string;
   /** Set when a write may have added holes or `undefined`, only flagged arrays are scanned by `compact()`. */
   mayHaveHoles: boolean;
   readonly onWrite: () => void;
+  /** Node owning the custom property and node references in it. */
+  readonly owner: NodeReferenceOwner;
 };
 
 type Mutator = (this: unknown, ...args: unknown[]) => unknown;
@@ -30,16 +30,21 @@ type Mutator = (this: unknown, ...args: unknown[]) => unknown;
 /** Reads the state of the exposed array, only available when read directly from the exposed array (not inherited). */
 const STATE = Symbol('state');
 
+/** Takes ownership of the element if it is a node reference, call after all new elements are validated. */
+function ownElement({ key, owner }: CustomPropertyArrayState, value: unknown): void {
+  typeof value === 'object' && value !== null && ownNodeReference(owner, key, value as NodeReference);
+}
+
 /**
- * Validates the element and returns the element to be written, e.g. node reference is copied.
+ * Validates the element and returns the element to be written, node reference is not owned yet.
  *
  * `undefined` is allowed and returned as-is, it may become a hole and should flag the array.
  */
-function toElement({ atId, key }: CustomPropertyArrayState, value: unknown): CustomPropertyValue | undefined {
+function toElement({ key, owner }: CustomPropertyArrayState, value: unknown): CustomPropertyValue | undefined {
   return typeof value === 'undefined'
     ? undefined
     : toCustomPropertyElement(
-        atId,
+        owner,
         key,
         value,
         () => new TypeError(`Element of "${key}" must be a boolean, number, string, or node reference`)
@@ -50,7 +55,7 @@ function toElement({ atId, key }: CustomPropertyArrayState, value: unknown): Cus
  * Creates a mutator which validates the arguments, which will become new elements, before running the native method.
  *
  * Arguments between `start` (inclusive) and `end` (exclusive, capped by number of arguments if `Infinity`) are new
- * elements, they are replaced by validated elements, e.g. node reference is copied. Missing arguments are treated as
+ * elements, they are validated, then node references are owned. Missing arguments are treated as
  * `undefined`, e.g. `fill()` fills with `undefined`, which flags the array.
  *
  * The native method runs on the internal undoable array, transient states (e.g. holes during `splice()`) are not
@@ -79,6 +84,10 @@ function createMutator(native: Mutator, start: number, end: number): Mutator {
 
     // Set only after all arguments are validated, the call is rejected atomically.
     mayHaveHoles && (state.mayHaveHoles = true);
+
+    for (let index = start, { length } = args, stop = end === Infinity ? length : end; index < stop; index++) {
+      ownElement(state, args[index]);
+    }
 
     const result = Reflect.apply(native, array, args);
 
@@ -122,7 +131,7 @@ const MUTATORS: ReadonlyMap<PropertyKey, Mutator> = new Map([
  *
  * - elements must be `boolean`, `number` (except `NaN`), `string`, or node reference (blank node), e.g.
  *   `{ "@id": "_:person-1" }`, node reference must not reference the node itself
- * - node references are copied into frozen objects when written
+ * - node references are owned instead of copied, "@id" could be modified in-place, see `ownNodeReference()`
  * - mutating methods (e.g. `push()`, `splice()`) validate all new elements before modifying the array
  *
  * Holes and `undefined` are allowed temporarily, e.g. `delete array[0]`, `array[10] = 'x'`, or `array.length = 10`.
@@ -131,13 +140,17 @@ const MUTATORS: ReadonlyMap<PropertyKey, Mutator> = new Map([
  * Initial values must be validated and without holes or `undefined`, e.g. copied by `toCustomPropertyValues()`.
  */
 function createCustomPropertyArray(
-  atId: NodeIdentifier,
+  owner: NodeReferenceOwner,
   key: string,
   values: readonly CustomPropertyValue[],
   onWrite: () => void
 ): CustomPropertyArray {
   const array = createUndoableArray<CustomPropertyValue>(values);
-  const state: CustomPropertyArrayState = { array, atId, key, mayHaveHoles: false, onWrite };
+  const state: CustomPropertyArrayState = { array, key, mayHaveHoles: false, onWrite, owner };
+
+  for (const value of values) {
+    ownElement(state, value);
+  }
 
   // 2 layers of traps: this proxy validates, the undoable array saves changes, then they are applied to the array.
   const exposed: CustomPropertyValue[] = new Proxy(array, {
@@ -162,6 +175,7 @@ function createCustomPropertyArray(
             const element = toElement(state, descriptor.value);
 
             typeof element === 'undefined' && (state.mayHaveHoles = true);
+            ownElement(state, element);
             'value' in descriptor && (descriptor = { ...descriptor, value: element });
           }
 
@@ -207,6 +221,8 @@ function createCustomPropertyArray(
 
         if (index !== -1) {
           value = toElement(state, value);
+
+          ownElement(state, value);
 
           (typeof value === 'undefined' || index > target.length) && (state.mayHaveHoles = true);
         }

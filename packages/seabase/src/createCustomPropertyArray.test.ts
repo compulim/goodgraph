@@ -18,7 +18,7 @@ const INITIAL_VALUES: readonly CustomPropertyValue[] = Object.freeze(['a', 'b', 
 
 function createSubject(values: readonly CustomPropertyValue[] = INITIAL_VALUES): Subject {
   const subject: Subject = {
-    ...createCustomPropertyArray('_:node', 'name', values, () => {
+    ...createCustomPropertyArray({ atId: '_:node', onWrite: () => {} }, 'name', values, () => {
       subject.writeCount++;
 
       if (!subject.writable) {

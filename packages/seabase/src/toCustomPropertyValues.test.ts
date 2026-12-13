@@ -5,6 +5,8 @@ import { toCustomPropertyValues } from './toCustomPropertyValues.ts';
 
 const facility = { afterEach, beforeEach, describe, it };
 
+const OWNER = { atId: '_:node', onWrite: () => {} } as const;
+
 scenario(
   'toCustomPropertyValues() with holes or undefined',
   bdd => {
@@ -41,7 +43,7 @@ scenario(
       ])
 
       .then('should copy without holes and undefined', (_, { expected, value }) => {
-        const values = toCustomPropertyValues('_:node', 'name', value);
+        const values = toCustomPropertyValues(OWNER, 'name', value);
 
         expect(values).toEqual(expected);
         expect(Object.keys(values)).toEqual(Object.keys(expected));
@@ -65,7 +67,7 @@ scenario(
       ])
 
       .then('should throw', (_, value) =>
-        expect(() => toCustomPropertyValues('_:node', 'name', value)).toThrow(
+        expect(() => toCustomPropertyValues(OWNER, 'name', value)).toThrow(
           'Value of "name" must be an array of boolean, number, string, or node reference'
         )
       );

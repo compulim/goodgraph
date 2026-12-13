@@ -239,7 +239,7 @@ scenario(
 );
 
 scenario(
-  'Node reference should be copied',
+  'Node reference should be owned',
   bdd => {
     bdd
       .given('a graph', createGraph)
@@ -248,6 +248,7 @@ scenario(
 
         controller.edit(({ insertNode }) => {
           insertNode('_:person-1')['@type'] = new Set(['Person']);
+          insertNode('_:person-2')['@type'] = new Set(['Person']);
 
           const message = insertNode('_:message-1');
 
@@ -256,12 +257,263 @@ scenario(
 
           reference['@id'] = '_:person-2';
         });
+
+        return reference;
       })
-      .then('should keep the original reference', ({ graph }) =>
+      .then('should reference the other person', ({ graph }) =>
+        assert.deepEqual(graph.queryByIdentifier('_:message-1')!['sender'], [{ '@id': '_:person-2' }])
+      )
+      .and('should own the object passed in', ({ graph }, reference) =>
+        assert.equal((graph.queryByIdentifier('_:message-1')!['sender'] as unknown[])[0], reference)
+      )
+      .and('should keep the "@id" assigned', (_, reference) => assert.equal(reference['@id'], '_:person-2'))
+      .and('should allow deleting the person no longer referenced', ({ controller, graph }) => {
+        controller.edit(({ deleteNode }) => {
+          deleteNode('_:person-1');
+        });
+
+        assert.equal(graph.queryByIdentifier('_:person-1'), undefined);
+      })
+      .and('should not allow deleting the person currently referenced', ({ controller }) =>
+        assert.throws(
+          () =>
+            controller.edit(({ deleteNode }) => {
+              deleteNode('_:person-2');
+            }),
+          { message: 'Node "_:person-2" referenced by "sender" of node "_:message-1" does not exist' }
+        )
+      );
+  },
+  NodeTest
+);
+
+scenario(
+  'Node reference modified in a later edit()',
+  bdd => {
+    bdd
+      .given('a graph with a message referencing a person', createGraphWithReference)
+      .and('another person', precondition => {
+        precondition.controller.edit(({ insertNode }) => {
+          insertNode('_:person-2')['@type'] = new Set(['Person']);
+        });
+
+        return precondition;
+      })
+      .when('"@id" of the node reference read from the node is modified', ({ controller, graph }) => {
+        const reference = (graph.queryByIdentifier('_:message-1')!['sender'] as { '@id': string }[])[0]!;
+
+        controller.edit(() => {
+          reference['@id'] = '_:person-2';
+        });
+      })
+      .then('should reference the other person', ({ graph }) =>
+        assert.deepEqual(graph.queryByIdentifier('_:message-1')!['sender'], [{ '@id': '_:person-2' }])
+      );
+  },
+  NodeTest
+);
+
+scenario(
+  'Node reference modified in a failed edit() should be rolled back',
+  bdd => {
+    bdd
+      .given('a graph with a message referencing a person', createGraphWithReference)
+      .when('"@id" of the node reference is modified to a non-existent node', ({ controller, graph }) => {
+        const reference = (graph.queryByIdentifier('_:message-1')!['sender'] as { '@id': string }[])[0]!;
+
+        const editError = captureError(() =>
+          controller.edit(() => {
+            reference['@id'] = '_:person-2';
+          })
+        );
+
+        return { editError, reference };
+      })
+      .then('edit() should throw', (_, { editError }) =>
+        assert.throws(
+          () => {
+            throw editError;
+          },
+          { message: 'Node "_:person-2" referenced by "sender" of node "_:message-1" does not exist' }
+        )
+      )
+      .and('should roll back "@id" of the node reference', (_, { reference }) =>
+        assert.equal(reference['@id'], '_:person-1')
+      )
+      .and('should keep referencing the person', ({ graph }) =>
         assert.deepEqual(graph.queryByIdentifier('_:message-1')!['sender'], [{ '@id': '_:person-1' }])
       )
-      .and('the reference should be frozen', ({ graph }) =>
-        assert.equal(Object.isFrozen((graph.queryByIdentifier('_:message-1')!['sender'] as unknown[])[0]), true)
+      .and('should not allow deleting the person', ({ controller }) =>
+        assert.throws(
+          () =>
+            controller.edit(({ deleteNode }) => {
+              deleteNode('_:person-1');
+            }),
+          { message: 'Node "_:person-1" referenced by "sender" of node "_:message-1" does not exist' }
+        )
+      );
+  },
+  NodeTest
+);
+
+scenario(
+  'Node reference passed in a failed edit() should be rolled back',
+  bdd => {
+    bdd
+      .given('a graph with a message referencing a person', createGraphWithReference)
+      .when('a node reference is passed in and modified in a failed edit()', ({ controller, graph }) => {
+        const reference = { '@id': '_:person-1' };
+
+        const editError = captureError(() =>
+          controller.edit(() => {
+            graph.queryByIdentifier('_:message-1')!['receiver'] = [reference];
+
+            reference['@id'] = '_:person-2';
+          })
+        );
+
+        return { editError, reference };
+      })
+      .then('edit() should throw', (_, { editError }) => assert.ok(editError instanceof Error))
+      .and('should roll back "@id" of the node reference', (_, { reference }) =>
+        assert.equal(reference['@id'], '_:person-1')
+      )
+      .and('should not have the property', ({ graph }) =>
+        assert.equal('receiver' in graph.queryByIdentifier('_:message-1')!, false)
+      );
+  },
+  NodeTest
+);
+
+scenario(
+  'Node reference with invalid modification should throw immediately',
+  bdd => {
+    bdd
+      .given('a graph with a message referencing a person', createGraphWithReference)
+      .when('invalid modifications are made to the node reference', ({ controller, graph }) => {
+        const reference = (graph.queryByIdentifier('_:message-1')!['sender'] as Record<string, unknown>[])[0]!;
+        const errors: unknown[] = [];
+
+        errors.push(captureError(() => (reference['@id'] = '_:person-2')));
+
+        controller.edit(() => {
+          errors.push(captureError(() => (reference['@id'] = 'person-2')));
+          errors.push(captureError(() => (reference['@id'] = 123)));
+          errors.push(captureError(() => (reference['@id'] = '_:message-1')));
+        });
+
+        return { errors, reference };
+      })
+      .then('should throw on every write', (_, { errors }) =>
+        assert.deepEqual(
+          errors.map(error => (error as Error).message),
+          [
+            'Node can only be modified inside edit()',
+            '"@id" of node reference in "sender" must be a node identifier',
+            '"@id" of node reference in "sender" must be a node identifier',
+            '"sender" property must not reference "@id" of this node'
+          ]
+        )
+      )
+      .and('should not modify the node reference', (_, { reference }) =>
+        assert.deepEqual(reference, { '@id': '_:person-1' })
+      )
+      .when('other properties are added or "@id" is deleted', ({ controller }, { reference }) => {
+        const errors: unknown[] = [];
+
+        controller.edit(() => {
+          errors.push(captureError(() => (reference['@type'] = 'Person')));
+          errors.push(captureError(() => delete reference['@id']));
+          errors.push(captureError(() => Object.defineProperty(reference, '@id', { value: '_:person-2' })));
+        });
+
+        return { errors, reference };
+      })
+      .then('should throw on every write', (_, { errors }) => {
+        assert.equal(errors.length, 3);
+
+        for (const error of errors) {
+          assert.ok(error instanceof TypeError);
+        }
+      })
+      .and('should not modify the node reference', (_, { reference }) =>
+        assert.deepEqual(reference, { '@id': '_:person-1' })
+      );
+  },
+  NodeTest
+);
+
+scenario(
+  'Node reference could be shared within the same node only',
+  bdd => {
+    bdd
+      .given('a graph with a message referencing a person', createGraphWithReference)
+      .when('the node reference is shared', ({ controller, graph }) => {
+        const message = graph.queryByIdentifier('_:message-1')!;
+        const reference = (message['sender'] as unknown[])[0];
+        let anotherNodeError: unknown;
+
+        controller.edit(({ insertNode }) => {
+          message['sender'] = [...(message['sender'] as unknown[])];
+          message['author'] = [reference];
+
+          const message2 = insertNode('_:message-2');
+
+          message2['@type'] = new Set(['Message']);
+
+          anotherNodeError = captureError(() => (message2['sender'] = [reference]));
+        });
+
+        return { anotherNodeError, reference };
+      })
+      .then('should share within the same node', ({ graph }, { reference }) => {
+        const message = graph.queryByIdentifier('_:message-1')!;
+
+        assert.equal((message['sender'] as unknown[])[0], reference);
+        assert.equal((message['author'] as unknown[])[0], reference);
+      })
+      .and('should throw when shared with another node', (_, { anotherNodeError }) =>
+        assert.throws(
+          () => {
+            throw anotherNodeError;
+          },
+          { message: 'Node reference in "sender" is owned by another node, use a new node reference instead' }
+        )
+      );
+  },
+  NodeTest
+);
+
+scenario(
+  'Node reference which cannot be owned',
+  bdd => {
+    bdd
+      .given('a graph', createGraph)
+      .when('frozen, sealed, or non-extensible node references are written', ({ controller }) => {
+        const errors: unknown[] = [];
+
+        controller.edit(({ insertNode }) => {
+          insertNode('_:person-1')['@type'] = new Set(['Person']);
+
+          const message = insertNode('_:message-1');
+
+          message['@type'] = new Set(['Message']);
+
+          errors.push(captureError(() => (message['sender'] = [Object.freeze({ '@id': '_:person-1' })])));
+          errors.push(captureError(() => (message['sender'] = [Object.seal({ '@id': '_:person-1' })])));
+          errors.push(captureError(() => (message['sender'] = [Object.preventExtensions({ '@id': '_:person-1' })])));
+        });
+
+        return errors;
+      })
+      .then('should throw on every write', (_, errors) =>
+        assert.deepEqual(
+          errors.map(error => (error as Error).message),
+          Array(3).fill('Node reference in "sender" must be extensible and "@id" must be configurable')
+        )
+      )
+      .and('should not assign the value', ({ graph }) =>
+        assert.equal('sender' in graph.queryByIdentifier('_:message-1')!, false)
       );
   },
   NodeTest
