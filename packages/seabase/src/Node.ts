@@ -32,10 +32,7 @@ import { type NodeIdentifier } from './schema/NodeIdentifier.ts';
  *
  * - other properties (including `@type`) are not allowed, referencing by `identifier` (alias) is not allowed
  * - must not reference the node itself, it throws immediately
- * - node references are owned instead of copied, the object passed in becomes sealed and could be read back as-is
- * - "@id" of a node reference could be reassigned in-place inside `edit()`, invalid "@id" throws immediately, the
- *   reassignment is rolled back if `edit()` fails
- * - node references must be extensible with a configurable "@id", e.g. not frozen, and must not be owned by another node
+ * - node references are copied into frozen objects when written
  * - referenced nodes must exist by their "@id" when `edit()` ends, they could be inserted later in the same `edit()`
  * - unlike `hasPart`/`isPartOf`, it is not auto-inversed, deleting a referenced node fails the `edit()`, unless all
  *   references to it are removed in the same `edit()`
