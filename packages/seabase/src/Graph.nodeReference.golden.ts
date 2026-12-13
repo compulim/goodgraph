@@ -319,9 +319,21 @@ scenario(
         assert.equal(Object.isFrozen((graph.queryByIdentifier('_:message-1')!['sender'] as unknown[])[0]), true);
         assert.equal(Object.isFrozen((graph.queryByIdentifier('_:message-2')!['sender'] as unknown[])[0]), true);
       })
-      .when('"@id" of the node reference of a message is modified inside another edit()', ({ controller, graph }) => {
+      .when('"@id" of the node reference of a message is modified inside another edit()', ({ controller, graph }) =>
+        captureError(() =>
+          controller.edit(() => {
+            (graph.queryByIdentifier('_:message-1')!['sender'] as { '@id': string }[])[0]!['@id'] = '_:person-1';
+          })
+        )
+      )
+      .then('should throw', (_, error) => assert.ok(error instanceof TypeError))
+      .and('should not affect any messages', ({ graph }) => {
+        assert.deepEqual(graph.queryByIdentifier('_:message-1')!['sender'], [{ '@id': '_:person-2' }]);
+        assert.deepEqual(graph.queryByIdentifier('_:message-2')!['sender'], [{ '@id': '_:person-2' }]);
+      })
+      .when('the node reference of a message is replaced inside another edit()', ({ controller, graph }) => {
         controller.edit(() => {
-          (graph.queryByIdentifier('_:message-1')!['sender'] as { '@id': string }[])[0]!['@id'] = '_:person-1';
+          (graph.queryByIdentifier('_:message-1')!['sender'] as { '@id': string }[])[0] = { '@id': '_:person-1' };
         });
       })
       .then('should affect the message', ({ graph }) =>
@@ -346,93 +358,53 @@ scenario(
 );
 
 scenario(
-  'Node reference modified inside a failed edit() should be rolled back',
-  bdd => {
-    bdd
-      .given('a graph with a message referencing a person', createGraphWithReference)
-      .when('"@id" of the node reference is modified to a non-existent node', ({ controller, graph }) =>
-        captureError(() =>
-          controller.edit(() => {
-            (graph.queryByIdentifier('_:message-1')!['sender'] as { '@id': string }[])[0]!['@id'] = '_:person-2';
-          })
-        )
-      )
-      .then('edit() should throw', (_, editError) =>
-        assert.throws(
-          () => {
-            throw editError;
-          },
-          { message: 'Node "_:person-2" referenced by "sender" of node "_:message-1" does not exist' }
-        )
-      )
-      .and('should keep referencing the person', ({ graph }) =>
-        assert.deepEqual(graph.queryByIdentifier('_:message-1')!['sender'], [{ '@id': '_:person-1' }])
-      )
-      .and('the reference should be frozen', ({ graph }) =>
-        assert.equal(Object.isFrozen((graph.queryByIdentifier('_:message-1')!['sender'] as unknown[])[0]), true)
-      );
-  },
-  NodeTest
-);
-
-scenario(
   'Node reference read inside edit() without modification',
   bdd => {
     bdd
       .given('a graph with a message referencing a person', createGraphWithReference)
-      .when('the node reference is read inside edit()', ({ controller, graph }) =>
-        controller.edit(() => {
-          void [...(graph.queryByIdentifier('_:message-1')!['sender'] as unknown[])];
-        })
-      )
-      .then('should not affect any nodes', (_, affectedNodeIdentifiers) =>
+      .when('the node reference is read inside edit()', ({ controller, graph }) => {
+        let isFrozenInsideEdit: boolean | undefined;
+
+        const affectedNodeIdentifiers = controller.edit(() => {
+          isFrozenInsideEdit = Object.isFrozen((graph.queryByIdentifier('_:message-1')!['sender'] as unknown[])[0]);
+        });
+
+        return { affectedNodeIdentifiers, isFrozenInsideEdit };
+      })
+      .then('should not affect any nodes', (_, { affectedNodeIdentifiers }) =>
         assert.deepEqual(Array.from(affectedNodeIdentifiers), [])
       )
-      .and('the reference should be frozen', ({ graph }) =>
-        assert.equal(Object.isFrozen((graph.queryByIdentifier('_:message-1')!['sender'] as unknown[])[0]), true)
+      .and('the reference should be frozen inside edit()', (_, { isFrozenInsideEdit }) =>
+        assert.equal(isFrozenInsideEdit, true)
       );
   },
   NodeTest
 );
 
 scenario(
-  'Node reference with invalid modification should throw immediately',
+  'Node reference written in a previous edit() is frozen',
   bdd => {
     bdd
       .given('a graph with a message referencing a person', createGraphWithReference)
-      .when('invalid modifications are made to the node reference', ({ controller, graph }) => {
+      .when('modifications are made to the node reference inside and outside edit()', ({ controller, graph }) => {
         const errors: unknown[] = [];
+        const getReference = () => (graph.queryByIdentifier('_:message-1')!['sender'] as Record<string, unknown>[])[0]!;
 
-        errors.push(
-          captureError(
-            () => ((graph.queryByIdentifier('_:message-1')!['sender'] as Record<string, unknown>[])[0]!['@id'] = '_:x')
-          )
-        );
+        errors.push(captureError(() => (getReference()['@id'] = '_:person-2')));
 
-        controller.edit(() => {
-          const reference = (graph.queryByIdentifier('_:message-1')!['sender'] as Record<string, unknown>[])[0]!;
+        controller.edit(({ insertNode }) => {
+          insertNode('_:person-2')['@type'] = new Set(['Person']);
 
-          errors.push(captureError(() => (reference['@id'] = 'person-2')));
-          errors.push(captureError(() => (reference['@id'] = 123)));
-          errors.push(captureError(() => (reference['@id'] = '_:message-1')));
-          errors.push(captureError(() => (reference['@type'] = 'Person')));
-          errors.push(captureError(() => delete reference['@id']));
+          errors.push(captureError(() => (getReference()['@id'] = '_:person-2')));
+          errors.push(captureError(() => (getReference()['@type'] = 'Person')));
+          errors.push(captureError(() => delete getReference()['@id']));
         });
 
         return errors;
       })
-      .then('should throw on every write', (_, [frozenError, ...errors]) => {
-        assert.ok(frozenError instanceof TypeError);
-        assert.deepEqual(
-          errors.map(error => (error as Error).message),
-          [
-            '"@id" of node reference in "sender" must be a node identifier',
-            '"@id" of node reference in "sender" must be a node identifier',
-            '"sender" property must not reference "@id" of this node',
-            'Node reference in "sender" must only have "@id"',
-            'Node reference in "sender" must only have "@id"'
-          ]
-        );
+      .then('should throw on every write', (_, errors) => {
+        assert.equal(errors.length, 4);
+        errors.forEach(error => assert.ok(error instanceof TypeError));
       })
       .and('should not modify the node reference', ({ graph }) =>
         assert.deepEqual(graph.queryByIdentifier('_:message-1')!['sender'], [{ '@id': '_:person-1' }])

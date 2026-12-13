@@ -739,87 +739,43 @@ scenario(
 );
 
 scenario(
-  'createCustomPropertyArray() freeze() and thaw node references',
+  'createCustomPropertyArray() freeze() node references',
   bdd => {
     bdd
-      .given('an array with a node reference which is frozen and checkpointed', () => {
+      .given('an array with a node reference which is live', () => {
         const reference = { '@id': '_:person-1' };
         const subject = createSubject([reference as unknown as CustomPropertyValue]);
 
+        return { reference, subject };
+      })
+      .when('the node reference is modified before freeze()', ({ reference, subject }) => {
+        reference['@id'] = '_:person-2';
+
+        return subject.exposed[0];
+      })
+      .then('should be the same live object', ({ reference }, element) => expect(element).toBe(reference))
+      .when('freeze() is called and the original object is modified', ({ reference, subject }) => {
         subject.freeze();
         subject.checkpoint();
 
-        return { reference, subject };
-      })
-      .when('the node reference is read while not writable', ({ subject }) => {
-        subject.writable = false;
+        reference['@id'] = '_:person-3';
 
         return subject.exposed[0] as { '@id': string };
       })
       .then('should be a frozen copy', ({ reference }, element) => {
         expect(element).not.toBe(reference);
-        expect(element).toEqual({ '@id': '_:person-1' });
+        expect(element).toEqual({ '@id': '_:person-2' });
         expect(Object.isFrozen(element)).toBe(true);
       })
-      .when('the node reference is read twice while writable', ({ subject }) => {
-        subject.writable = true;
-
-        return [subject.exposed[0], subject.exposed[0]] as { '@id': string }[];
-      })
-      .then('should return the same thawed node reference', (_, [first, second]) => {
-        expect(first).toBe(second);
-        expect(Object.isFrozen(first)).toBe(false);
-      })
-      .and('should not call onWrite()', ({ subject }) => expect(subject.writeCount).toBe(0))
-      .when('"@id" of the thawed node reference is written, frozen, and checkpointed', ({ subject }) => {
-        const thawed = subject.exposed[0] as { '@id': string };
-
-        thawed['@id'] = '_:person-2';
-        subject.freeze();
-        subject.checkpoint();
-
-        return thawed;
-      })
-      .then('should call onWrite()', ({ subject }) => expect(subject.writeCount).toBe(1))
-      .and('should replace by a frozen copy', ({ subject }, thawed) => {
-        subject.writable = false;
-
-        expect(subject.exposed[0]).not.toBe(thawed);
+      .and('should throw when "@id" is modified, even if writable', ({ subject }, element) => {
+        expect(() => (element['@id'] = '_:person-4')).toThrow(TypeError);
         expect(subject.exposed[0]).toEqual({ '@id': '_:person-2' });
-        expect(Object.isFrozen(subject.exposed[0])).toBe(true);
       })
-      .and('the thawed node reference should be outdated', ({ subject }, thawed) => {
-        subject.writable = true;
-
-        expect(() => (thawed['@id'] = '_:person-3')).toThrow(
-          'Node reference in "name" is outdated, read it from the node again'
-        );
-      });
-  },
-  facility
-);
-
-scenario(
-  'createCustomPropertyArray() restore after thawed node reference is written',
-  bdd => {
-    bdd
-      .given('an array with a frozen node reference', () => {
-        const subject = createSubject([{ '@id': '_:person-1' }]);
-
+      .and('should allow replacing the node reference', ({ subject }) => {
+        subject.exposed[0] = { '@id': '_:person-4' } as unknown as CustomPropertyValue;
         subject.freeze();
-        subject.checkpoint();
 
-        return subject;
-      })
-      .when('"@id" of the thawed node reference is written and restored', subject => {
-        (subject.exposed[0] as { '@id': string })['@id'] = '_:person-2';
-        subject.restore();
-      })
-      .then('should restore the frozen node reference', subject => {
-        expect(subject.exposed[0]).toEqual({ '@id': '_:person-1' });
-
-        subject.writable = false;
-
+        expect(subject.exposed[0]).toEqual({ '@id': '_:person-4' });
         expect(Object.isFrozen(subject.exposed[0])).toBe(true);
       });
   },
