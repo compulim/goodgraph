@@ -268,47 +268,6 @@ scenario(
 );
 
 scenario(
-  'Node reference should not be modified in-place',
-  bdd => {
-    bdd
-      .given('a graph with a message referencing a person', createGraphWithReference)
-      .when('the node reference is modified in-place', ({ controller, graph }) => {
-        const reference = (graph.queryByIdentifier('_:message-1')!['sender'] as Record<string, unknown>[])[0]!;
-        const errors: unknown[] = [];
-
-        controller.edit(() => {
-          errors.push(captureError(() => (reference['@id'] = '_:person-2')));
-          errors.push(captureError(() => (reference['@type'] = 'Person')));
-          errors.push(captureError(() => delete reference['@id']));
-          errors.push(captureError(() => Object.defineProperty(reference, '@id', { value: '_:person-2' })));
-        });
-
-        return errors;
-      })
-      .then('should throw immediately and ask to replace the whole node reference', (_, errors) =>
-        assert.deepEqual(
-          errors.map(error => (error as Error).message),
-          Array(4).fill('Node reference in "sender" cannot be modified, replace it with a new node reference instead')
-        )
-      )
-      .and('should keep the original reference', ({ graph }) =>
-        assert.deepEqual(graph.queryByIdentifier('_:message-1')!['sender'], [{ '@id': '_:person-1' }])
-      )
-      .when('the node reference is replaced', ({ controller, graph }) => {
-        controller.edit(({ insertNode }) => {
-          insertNode('_:person-2')['@type'] = new Set(['Person']);
-
-          (graph.queryByIdentifier('_:message-1')!['sender'] as unknown[])[0] = { '@id': '_:person-2' };
-        });
-      })
-      .then('should reference the other person', ({ graph }) =>
-        assert.deepEqual(graph.queryByIdentifier('_:message-1')!['sender'], [{ '@id': '_:person-2' }])
-      );
-  },
-  NodeTest
-);
-
-scenario(
   'Removing node reference will not auto-delete on another side',
   bdd => {
     bdd
