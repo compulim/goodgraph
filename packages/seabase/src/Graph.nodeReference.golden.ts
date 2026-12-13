@@ -345,14 +345,13 @@ scenario(
       .and('should freeze the node reference', ({ graph }) =>
         assert.equal(Object.isFrozen((graph.queryByIdentifier('_:message-1')!['sender'] as unknown[])[0]), true)
       )
-      .and('should allow deleting the person no longer referenced', ({ controller, graph }) => {
+      .when('the person no longer referenced is deleted', ({ controller, graph }) => {
         controller.edit(({ deleteNode }) => {
           graph.queryByIdentifier('_:message-2')!['sender'] = undefined;
           deleteNode('_:person-2');
         });
-
-        assert.equal(graph.queryByIdentifier('_:person-2'), undefined);
-      });
+      })
+      .then('should delete the person', ({ graph }) => assert.equal(graph.queryByIdentifier('_:person-2'), undefined));
   },
   NodeTest
 );
@@ -402,9 +401,31 @@ scenario(
 
         return errors;
       })
-      .then('should throw on every write', (_, errors) => {
-        assert.equal(errors.length, 4);
-        errors.forEach(error => assert.ok(error instanceof TypeError));
+      .then('should throw on every write', (_, [outsideEditError, atIdError, atTypeError, deleteError]) => {
+        assert.throws(
+          () => {
+            throw outsideEditError;
+          },
+          { message: "Cannot assign to read only property '@id' of object '#<Object>'", name: 'TypeError' }
+        );
+        assert.throws(
+          () => {
+            throw atIdError;
+          },
+          { message: "Cannot assign to read only property '@id' of object '#<Object>'", name: 'TypeError' }
+        );
+        assert.throws(
+          () => {
+            throw atTypeError;
+          },
+          { message: 'Cannot add property @type, object is not extensible', name: 'TypeError' }
+        );
+        assert.throws(
+          () => {
+            throw deleteError;
+          },
+          { message: "Cannot delete property '@id' of #<Object>", name: 'TypeError' }
+        );
       })
       .and('should not modify the node reference', ({ graph }) =>
         assert.deepEqual(graph.queryByIdentifier('_:message-1')!['sender'], [{ '@id': '_:person-1' }])
