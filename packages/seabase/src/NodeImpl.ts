@@ -1,4 +1,4 @@
-import { Symbol as UndoableSymbol, type UndoableArray, UndoableMap } from '@compulim/undoability';
+import { Symbol as UndoableSymbol, UndoableMap } from '@compulim/undoability';
 import { is } from 'valibot';
 import assertAtTypeValue from './assertion/immediate/assertAtTypeValue.ts';
 import assertCustomPropertyKey from './assertion/immediate/assertCustomPropertyKey.ts';
@@ -42,6 +42,8 @@ type PartPropertyKey = 'hasPart' | 'isPartOf';
 type NodeOwner = {
   /** Called before every write to the node or its containers, throws if the node is not writable. */
   beforeWrite(node: NodeImpl): void;
+  /** Returns `true` if the node is writable, frozen node references in custom properties are thawed when read. */
+  isEditing(): boolean;
   /** Called after an identifier is added to "hasPart", "identifier", or "isPartOf" of the node, not called by friends. */
   onAdd(node: NodeImpl, key: LinkPropertyKey, value: NodeIdentifier): void;
   /** Called after an identifier is removed from "hasPart", "identifier", or "isPartOf" of the node, not called by friends. */
@@ -170,7 +172,7 @@ let _markDeleted: (node: NodeImpl) => void;
  * Implementation of `Node`, a node of the graph. It is internal, userland only knows about the `Node` type.
  *
  * - The owner (i.e. the graph) decides when the node is writable, e.g. any time inside `edit()`, otherwise, it works
- *   like a frozen and sealed object, setters and containers throw on modifications
+ *   like a frozen and sealed object, setters and containers throw on modifications, node references are frozen
  * - All inputs are validated immediately (fail-fast), values are copied into containers owned by the node
  * - Changes to "hasPart", "identifier", and "isPartOf" are notified to the owner immediately
  * - Changes are saved or discarded via `commit()`
@@ -186,7 +188,9 @@ let _markDeleted: (node: NodeImpl) => void;
  *
  * Other properties are custom properties (node is expando), their values must be array of `boolean`, `number`, `string`,
  * or node reference (blank node, e.g. `{ "@id": "_:person-1" }`). Node reference must not reference the node itself,
- * referenced nodes must exist by their "@id" (checked by owner).
+ * referenced nodes must exist by their "@id" (checked by owner). Node references are written as-is, they are live and
+ * could be shared until `housekeep()` copies and freezes them. When read while writable, frozen node references are
+ * thawed, writing "@id" to them only affects the custom property it was read from (copy-on-write).
  *
  * Optional properties are absent (`undefined`) when they are empty after `housekeep()`, userland should create them lazily:
  *
@@ -246,7 +250,7 @@ class NodeImpl implements Node {
    *
    * Lazily created and reused across sessions to reduce memory pressure, it is cleared on checkpoint or restore.
    */
-  #dirtyCustomPropertyArrays: Set<UndoableArray<CustomPropertyValue>> | undefined;
+  #dirtyCustomPropertyArrays: Set<CustomPropertyArray> | undefined;
   /**
    * Keys of custom properties modified since the last checkpoint or restore, empty ones are removed by `housekeep()`.
    *
@@ -554,12 +558,18 @@ class NodeImpl implements Node {
   }
 
   #createCustomProperty(key: string, values: readonly CustomPropertyValue[]): CustomPropertyArray {
-    const customPropertyArray = createCustomPropertyArray(this.#atId, key, values, () => {
-      this.#beforeWrite();
+    const customPropertyArray = createCustomPropertyArray(
+      this.#atId,
+      key,
+      values,
+      () => {
+        this.#beforeWrite();
 
-      (this.#dirtyCustomPropertyArrays ??= new Set()).add(customPropertyArray.array);
-      (this.#modifiedCustomKeys ??= new Set()).add(key);
-    });
+        (this.#dirtyCustomPropertyArrays ??= new Set()).add(customPropertyArray);
+        (this.#modifiedCustomKeys ??= new Set()).add(key);
+      },
+      () => this.#owner.isEditing()
+    );
 
     return customPropertyArray;
   }
@@ -592,9 +602,11 @@ class NodeImpl implements Node {
 
   /**
    * Removes holes and `undefined` from modified custom properties, then removes empty ones, so they become absent.
+   * Node references in modified custom properties are validated again and replaced by frozen copies, throws if invalid.
    * Empty sets become absent.
    *
-   * Only arrays attached to the node are compacted, detached arrays are left as-is. Arrays known to be dense are skipped.
+   * Only arrays attached to the node are compacted and frozen, detached arrays are left as-is. Arrays known to be dense
+   * or frozen are skipped.
    */
   #housekeep(): void {
     const customProperties = this.#customProperties;
@@ -606,6 +618,9 @@ class NodeImpl implements Node {
 
         if (customProperty) {
           customProperty.compact();
+          customProperty.freeze();
+          // New arrays are not dirty yet, they must be checkpointed or restored with changes made by housekeeping.
+          (this.#dirtyCustomPropertyArrays ??= new Set()).add(customProperty);
           customProperty.array.length === 0 && customProperties.delete(key);
         }
       }
@@ -634,7 +649,7 @@ class NodeImpl implements Node {
 
     if (dirtyArrays?.size) {
       for (const array of dirtyArrays) {
-        array[UndoableSymbol.checkpoint]();
+        array.checkpoint();
       }
 
       dirtyArrays.clear();
@@ -657,7 +672,7 @@ class NodeImpl implements Node {
 
     if (dirtyArrays?.size) {
       for (const array of dirtyArrays) {
-        array[UndoableSymbol.restore]();
+        array.restore();
       }
 
       dirtyArrays.clear();

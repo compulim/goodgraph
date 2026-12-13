@@ -10,6 +10,7 @@ import { toCustomPropertyElement } from './toCustomPropertyElement.ts';
  * node, e.g. `{ "@id": "_:person-1" }`), node reference must not reference the node itself.
  *
  * Every element is read once, getters could return a different value on next read, the copy should be used instead.
+ * Node references are not copied, they should be copied by `toFrozenNodeReference()` when `edit()` ends.
  *
  * @param atId "@id" of the node owning the custom property.
  */

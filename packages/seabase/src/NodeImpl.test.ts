@@ -37,6 +37,7 @@ function createOwner() {
         throw new Error('Node is not writable');
       }
     }),
+    isEditing: (): boolean => !owner.locked,
     locked: true,
     onAdd: mock.fn((_node: NodeImpl, _key: LinkPropertyKey, _value: NodeIdentifier): void => {}),
     onDelete: mock.fn((_node: NodeImpl, _key: LinkPropertyKey, _value: NodeIdentifier): void => {})

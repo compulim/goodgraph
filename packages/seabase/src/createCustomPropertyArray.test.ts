@@ -18,13 +18,19 @@ const INITIAL_VALUES: readonly CustomPropertyValue[] = Object.freeze(['a', 'b', 
 
 function createSubject(values: readonly CustomPropertyValue[] = INITIAL_VALUES): Subject {
   const subject: Subject = {
-    ...createCustomPropertyArray('_:node', 'name', values, () => {
-      subject.writeCount++;
+    ...createCustomPropertyArray(
+      '_:node',
+      'name',
+      values,
+      () => {
+        subject.writeCount++;
 
-      if (!subject.writable) {
-        throw new Error('Not writable');
-      }
-    }),
+        if (!subject.writable) {
+          throw new Error('Not writable');
+        }
+      },
+      () => subject.writable
+    ),
     writable: true,
     writeCount: 0
   };
@@ -728,6 +734,115 @@ scenario(
         expect(() => wrapper.push('d')).toThrow('Not writable');
         expect([...subject.exposed]).toEqual(['c', 'b', 'a']);
       });
+  },
+  facility
+);
+
+scenario(
+  'createCustomPropertyArray() freeze() and thaw node references',
+  bdd => {
+    bdd
+      .given('an array with a node reference which is frozen and checkpointed', () => {
+        const reference = { '@id': '_:person-1' };
+        const subject = createSubject([reference as unknown as CustomPropertyValue]);
+
+        subject.freeze();
+        subject.checkpoint();
+
+        return { reference, subject };
+      })
+      .when('the node reference is read while not writable', ({ subject }) => {
+        subject.writable = false;
+
+        return subject.exposed[0] as { '@id': string };
+      })
+      .then('should be a frozen copy', ({ reference }, element) => {
+        expect(element).not.toBe(reference);
+        expect(element).toEqual({ '@id': '_:person-1' });
+        expect(Object.isFrozen(element)).toBe(true);
+      })
+      .when('the node reference is read twice while writable', ({ subject }) => {
+        subject.writable = true;
+
+        return [subject.exposed[0], subject.exposed[0]] as { '@id': string }[];
+      })
+      .then('should return the same thawed node reference', (_, [first, second]) => {
+        expect(first).toBe(second);
+        expect(Object.isFrozen(first)).toBe(false);
+      })
+      .and('should not call onWrite()', ({ subject }) => expect(subject.writeCount).toBe(0))
+      .when('"@id" of the thawed node reference is written, frozen, and checkpointed', ({ subject }) => {
+        const thawed = subject.exposed[0] as { '@id': string };
+
+        thawed['@id'] = '_:person-2';
+        subject.freeze();
+        subject.checkpoint();
+
+        return thawed;
+      })
+      .then('should call onWrite()', ({ subject }) => expect(subject.writeCount).toBe(1))
+      .and('should replace by a frozen copy', ({ subject }, thawed) => {
+        subject.writable = false;
+
+        expect(subject.exposed[0]).not.toBe(thawed);
+        expect(subject.exposed[0]).toEqual({ '@id': '_:person-2' });
+        expect(Object.isFrozen(subject.exposed[0])).toBe(true);
+      })
+      .and('the thawed node reference should be outdated', ({ subject }, thawed) => {
+        subject.writable = true;
+
+        expect(() => (thawed['@id'] = '_:person-3')).toThrow(
+          'Node reference in "name" is outdated, read it from the node again'
+        );
+      });
+  },
+  facility
+);
+
+scenario(
+  'createCustomPropertyArray() restore after thawed node reference is written',
+  bdd => {
+    bdd
+      .given('an array with a frozen node reference', () => {
+        const subject = createSubject([{ '@id': '_:person-1' }]);
+
+        subject.freeze();
+        subject.checkpoint();
+
+        return subject;
+      })
+      .when('"@id" of the thawed node reference is written and restored', subject => {
+        (subject.exposed[0] as { '@id': string })['@id'] = '_:person-2';
+        subject.restore();
+      })
+      .then('should restore the frozen node reference', subject => {
+        expect(subject.exposed[0]).toEqual({ '@id': '_:person-1' });
+
+        subject.writable = false;
+
+        expect(Object.isFrozen(subject.exposed[0])).toBe(true);
+      });
+  },
+  facility
+);
+
+scenario(
+  'createCustomPropertyArray() freeze() with invalid node reference',
+  bdd => {
+    bdd
+      .given('an array with a node reference modified to an invalid value after written', () => {
+        const reference = { '@id': '_:person-1' };
+        const subject = createSubject();
+
+        subject.exposed.push(reference as unknown as CustomPropertyValue);
+        reference['@id'] = 'person-1';
+
+        return subject;
+      })
+      .when('freeze() is called', subject => captureError(() => subject.freeze()))
+      .then('should throw', (_, error) =>
+        expect(error).toEqual(new TypeError('Element of "name" must be a boolean, number, string, or node reference'))
+      );
   },
   facility
 );
