@@ -36,8 +36,8 @@ import { type NodeIdentifier } from './schema/NodeIdentifier.ts';
  *   multiple nodes and modifying it affects all of them, it is validated again when `edit()` ends
  * - when `edit()` ends, node references are copied into frozen objects (copy-on-write), each node owns its copy,
  *   modifying the original object after `edit()` has no effect
- * - when read inside `edit()`, node references are writable, writing "@id" is validated immediately and only affects
- *   the node it was read from, e.g. `node.sender[0]["@id"] = "_:person-2"`
+ * - node references written in a previous `edit()` are frozen, they cannot be modified, replace them instead, e.g.
+ *   `node.sender[0] = { "@id": "_:person-2" }`
  * - referenced nodes must exist by their "@id" when `edit()` ends, they could be inserted later in the same `edit()`
  * - unlike `hasPart`/`isPartOf`, it is not auto-inversed, deleting a referenced node fails the `edit()`, unless all
  *   references to it are removed in the same `edit()`

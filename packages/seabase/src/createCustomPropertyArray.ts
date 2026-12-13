@@ -1,7 +1,6 @@
 import { createUndoableArray, Symbol as UndoableSymbol, type UndoableArray } from '@compulim/undoability';
-import { is } from 'valibot';
 import { forEachArrayElement, toIndex } from './forEachArrayElement.ts';
-import { nodeIdentifierSchema, type NodeIdentifier } from './schema/NodeIdentifier.ts';
+import { type NodeIdentifier } from './schema/NodeIdentifier.ts';
 import { type NodeReference } from './schema/NodeReference.ts';
 import { toCustomPropertyElement, toFrozenNodeReference } from './toCustomPropertyElement.ts';
 
@@ -10,7 +9,7 @@ type CustomPropertyValue = boolean | number | string | NodeReference;
 type CustomPropertyArray = {
   /** Internal undoable array, writes are not validated, node references could be unfrozen until `freeze()`. */
   readonly array: UndoableArray<CustomPropertyValue>;
-  /** Saves all changes made to the array, node references thawed before become outdated. */
+  /** Saves all changes made to the array. */
   readonly checkpoint: () => void;
   /** Removes holes and `undefined` from the array, writes go through the internal undoable array. */
   readonly compact: () => void;
@@ -21,7 +20,7 @@ type CustomPropertyArray = {
    * array. Throws if any node reference became invalid after written.
    */
   readonly freeze: () => void;
-  /** Discards all changes made to the array, node references thawed before become outdated. */
+  /** Discards all changes made to the array. */
   readonly restore: () => void;
 };
 
@@ -29,22 +28,17 @@ type CustomPropertyArrayState = {
   readonly array: UndoableArray<CustomPropertyValue>;
   /** "@id" of the node owning the custom property. */
   readonly atId: NodeIdentifier;
-  /** Increased on checkpoint or restore, node references thawed in previous generations are outdated. */
-  generation: number;
-  readonly isEditing: () => boolean;
   readonly key: string;
   /** Set when a write may have added holes or `undefined`, only flagged arrays are scanned by `compact()`. */
   mayHaveHoles: boolean;
   /** Set when a write may have added unfrozen node references, only flagged arrays are scanned by `freeze()`. */
   mayHaveUnfrozen: boolean;
   readonly onWrite: () => void;
-  /** Maps frozen node references to their thawed counterparts, lazily created, cleared on checkpoint or restore. */
-  thawed: Map<NodeReference, NodeReference> | undefined;
 };
 
 type Mutator = (this: unknown, ...args: unknown[]) => unknown;
 
-/** Node references copied and frozen by `freeze()`, they could be shared by multiple arrays as they never change. */
+/** Node references copied and frozen by `freeze()`, they never change, `freeze()` skips them. */
 const FROZEN = new WeakSet<object>();
 
 /** Reads the state of the exposed array, only available when read directly from the exposed array (not inherited). */
@@ -76,72 +70,6 @@ function toElement(state: CustomPropertyArrayState, value: unknown): CustomPrope
   isUnfrozenNodeReference(element) && (state.mayHaveUnfrozen = true);
 
   return element;
-}
-
-/**
- * Returns a writable counterpart of the frozen node reference, writing "@id" to it replaces the frozen node reference
- * in the array (copy-on-write), it becomes unfrozen and is copied and frozen again by `freeze()` when `edit()` ends.
- *
- * Writes are validated immediately, the thawed node reference only works until the next checkpoint or restore.
- */
-function thaw(state: CustomPropertyArrayState, frozen: NodeReference): NodeReference {
-  const thawedMap = (state.thawed ??= new Map());
-  const existing = thawedMap.get(frozen);
-
-  if (existing) {
-    return existing;
-  }
-
-  const { array, atId, generation, key } = state;
-  const createShapeError = () => new TypeError(`Node reference in "${key}" must only have "@id"`);
-
-  const thawed: NodeReference = new Proxy<{ '@id': NodeIdentifier }>(
-    { '@id': frozen['@id'] },
-    {
-      defineProperty() {
-        throw createShapeError();
-      },
-      deleteProperty() {
-        throw createShapeError();
-      },
-      preventExtensions() {
-        throw createShapeError();
-      },
-      set(target, property, value) {
-        if (state.generation !== generation) {
-          throw new Error(`Node reference in "${key}" is outdated, read it from the node again`);
-        }
-
-        state.onWrite();
-
-        if (property !== '@id') {
-          throw createShapeError();
-        } else if (!is(nodeIdentifierSchema, value)) {
-          throw new TypeError(`"@id" of node reference in "${key}" must be a node identifier`);
-        } else if (value === atId) {
-          throw new Error(`"${key}" property must not reference "@id" of this node`);
-        }
-
-        target['@id'] = value;
-
-        // Copy-on-write, the frozen node reference could be shared by other arrays, only this array is modified.
-        forEachArrayElement(array, (element, index) => {
-          element === frozen && (array[index] = thawed);
-        });
-
-        state.mayHaveUnfrozen = true;
-
-        return true;
-      },
-      setPrototypeOf() {
-        throw createShapeError();
-      }
-    }
-  );
-
-  thawedMap.set(frozen, thawed);
-
-  return thawed;
 }
 
 /**
@@ -222,8 +150,7 @@ const MUTATORS: ReadonlyMap<PropertyKey, Mutator> = new Map([
  *   `{ "@id": "_:person-1" }`, node reference must not reference the node itself
  * - node references are written as-is, they are live and could be shared until `edit()` ends, then `freeze()` validates
  *   them again and replaces them by frozen copies
- * - when read inside `edit()` (`isEditing()` returns `true`), frozen node references are thawed, writing "@id" to them
- *   is validated immediately and only affects this array (copy-on-write)
+ * - frozen node references cannot be modified, they should be replaced instead, e.g. `array[0] = { "@id": "_:x" }`
  * - mutating methods (e.g. `push()`, `splice()`) validate all new elements before modifying the array
  *
  * Holes and `undefined` are allowed temporarily, e.g. `delete array[0]`, `array[10] = 'x'`, or `array.length = 10`.
@@ -235,20 +162,16 @@ function createCustomPropertyArray(
   atId: NodeIdentifier,
   key: string,
   values: readonly CustomPropertyValue[],
-  onWrite: () => void,
-  isEditing: () => boolean
+  onWrite: () => void
 ): CustomPropertyArray {
   const array = createUndoableArray<CustomPropertyValue>(values);
   const state: CustomPropertyArrayState = {
     array,
     atId,
-    generation: 0,
-    isEditing,
     key,
     mayHaveHoles: false,
     mayHaveUnfrozen: values.some(isUnfrozenNodeReference),
-    onWrite,
-    thawed: undefined
+    onWrite
   };
 
   // 2 layers of traps: this proxy validates, the undoable array saves changes, then they are applied to the array.
@@ -298,12 +221,7 @@ function createCustomPropertyArray(
         return receiver === exposed ? state : undefined;
       }
 
-      const value = MUTATORS.get(property) ?? Reflect.get(target, property, receiver);
-
-      // Frozen node references are only stored in elements, other properties (e.g. methods) are never frozen.
-      return typeof value === 'object' && value !== null && FROZEN.has(value) && isEditing()
-        ? thaw(state, value as NodeReference)
-        : value;
+      return MUTATORS.get(property) ?? Reflect.get(target, property, receiver);
     },
     preventExtensions() {
       throw new TypeError('Cannot prevent extensions on a property of a node');
@@ -374,15 +292,8 @@ function createCustomPropertyArray(
     });
   };
 
-  /** Node references thawed before are outdated, they are no longer in sync with the array. */
-  const resetThawed = (): void => {
-    state.generation++;
-    state.thawed?.clear();
-  };
-
   const checkpoint = (): void => {
     array[UndoableSymbol.checkpoint]();
-    resetThawed();
   };
 
   const restore = (): void => {
@@ -390,7 +301,6 @@ function createCustomPropertyArray(
     // Arrays are compacted and frozen when checkpointed.
     state.mayHaveHoles = false;
     state.mayHaveUnfrozen = false;
-    resetThawed();
   };
 
   return { array, checkpoint, compact, exposed, freeze, restore };

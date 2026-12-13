@@ -42,8 +42,6 @@ type PartPropertyKey = 'hasPart' | 'isPartOf';
 type NodeOwner = {
   /** Called before every write to the node or its containers, throws if the node is not writable. */
   beforeWrite(node: NodeImpl): void;
-  /** Returns `true` if the node is writable, frozen node references in custom properties are thawed when read. */
-  isEditing(): boolean;
   /** Called after an identifier is added to "hasPart", "identifier", or "isPartOf" of the node, not called by friends. */
   onAdd(node: NodeImpl, key: LinkPropertyKey, value: NodeIdentifier): void;
   /** Called after an identifier is removed from "hasPart", "identifier", or "isPartOf" of the node, not called by friends. */
@@ -189,8 +187,8 @@ let _markDeleted: (node: NodeImpl) => void;
  * Other properties are custom properties (node is expando), their values must be array of `boolean`, `number`, `string`,
  * or node reference (blank node, e.g. `{ "@id": "_:person-1" }`). Node reference must not reference the node itself,
  * referenced nodes must exist by their "@id" (checked by owner). Node references are written as-is, they are live and
- * could be shared until `housekeep()` copies and freezes them. When read while writable, frozen node references are
- * thawed, writing "@id" to them only affects the custom property it was read from (copy-on-write).
+ * could be shared until `housekeep()` copies and freezes them. Frozen node references cannot be modified, they should be
+ * replaced instead.
  *
  * Optional properties are absent (`undefined`) when they are empty after `housekeep()`, userland should create them lazily:
  *
@@ -558,18 +556,12 @@ class NodeImpl implements Node {
   }
 
   #createCustomProperty(key: string, values: readonly CustomPropertyValue[]): CustomPropertyArray {
-    const customPropertyArray = createCustomPropertyArray(
-      this.#atId,
-      key,
-      values,
-      () => {
-        this.#beforeWrite();
+    const customPropertyArray = createCustomPropertyArray(this.#atId, key, values, () => {
+      this.#beforeWrite();
 
-        (this.#dirtyCustomPropertyArrays ??= new Set()).add(customPropertyArray);
-        (this.#modifiedCustomKeys ??= new Set()).add(key);
-      },
-      () => this.#owner.isEditing()
-    );
+      (this.#dirtyCustomPropertyArrays ??= new Set()).add(customPropertyArray);
+      (this.#modifiedCustomKeys ??= new Set()).add(key);
+    });
 
     return customPropertyArray;
   }

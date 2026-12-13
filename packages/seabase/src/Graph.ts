@@ -128,7 +128,6 @@ class Graph extends EventTarget {
       beforeWrite: node => {
         this.#assertEditing().dirtyNodes.add(node);
       },
-      isEditing: () => !!this.#transaction,
       onAdd: (node, key, value) => this.#onLinkChange(node, key, value, true),
       onDelete: (node, key, value) => this.#onLinkChange(node, key, value, false)
     };
