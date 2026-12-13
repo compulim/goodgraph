@@ -9,7 +9,7 @@ import { nodeReferenceSchema } from './schema/NodeReference.ts';
  * Element must be `boolean`, `number` (except `NaN`), `string`, or a node reference (blank node), e.g.
  * `{ "@id": "_:person-1" }`. Node reference must not have any other properties and must not reference the node itself.
  *
- * Node reference is read once and copied into a frozen object, userland could still modify the original object.
+ * Node reference is read once and copied into a new object, userland could still modify the original object.
  *
  * @param atId "@id" of the node owning the custom property.
  * @param createError Creates the error to throw when the element is not of a supported type.
@@ -30,7 +30,7 @@ function toCustomPropertyElement(
       throw new Error(`"${key}" property must not reference "@id" of this node`);
     }
 
-    return Object.freeze(result.output);
+    return result.output;
   } else if (
     typeof value === 'number' ? Number.isNaN(value) : typeof value !== 'boolean' && typeof value !== 'string'
   ) {

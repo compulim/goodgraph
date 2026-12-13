@@ -1,4 +1,4 @@
-import { Symbol as UndoableSymbol, type UndoableArray, UndoableMap } from '@compulim/undoability';
+import { Symbol as UndoableSymbol, UndoableMap } from '@compulim/undoability';
 import { is } from 'valibot';
 import assertAtTypeValue from './assertion/immediate/assertAtTypeValue.ts';
 import assertCustomPropertyKey from './assertion/immediate/assertCustomPropertyKey.ts';
@@ -246,7 +246,7 @@ class NodeImpl implements Node {
    *
    * Lazily created and reused across sessions to reduce memory pressure, it is cleared on checkpoint or restore.
    */
-  #dirtyCustomPropertyArrays: Set<UndoableArray<CustomPropertyValue>> | undefined;
+  #dirtyCustomPropertyArrays: Set<CustomPropertyArray> | undefined;
   /**
    * Keys of custom properties modified since the last checkpoint or restore, empty ones are removed by `housekeep()`.
    *
@@ -557,7 +557,7 @@ class NodeImpl implements Node {
     const customPropertyArray = createCustomPropertyArray(this.#atId, key, values, () => {
       this.#beforeWrite();
 
-      (this.#dirtyCustomPropertyArrays ??= new Set()).add(customPropertyArray.array);
+      (this.#dirtyCustomPropertyArrays ??= new Set()).add(customPropertyArray);
       (this.#modifiedCustomKeys ??= new Set()).add(key);
     });
 
@@ -634,7 +634,7 @@ class NodeImpl implements Node {
 
     if (dirtyArrays?.size) {
       for (const array of dirtyArrays) {
-        array[UndoableSymbol.checkpoint]();
+        array.checkpoint();
       }
 
       dirtyArrays.clear();
@@ -657,7 +657,7 @@ class NodeImpl implements Node {
 
     if (dirtyArrays?.size) {
       for (const array of dirtyArrays) {
-        array[UndoableSymbol.restore]();
+        array.restore();
       }
 
       dirtyArrays.clear();
