@@ -339,7 +339,7 @@ scenario(
           insertNode('_:person-1')['@type'] = new Set(['Person']);
         })
       )
-      .then('message should reference the new person', ({ graph }) =>
+      .then('message should continue to reference a person', ({ graph }) =>
         assert.deepEqual(graph.queryByIdentifier('_:message-1')!['sender'], [{ '@id': '_:person-1' }])
       );
   },
@@ -465,7 +465,8 @@ scenario(
           );
         }
       })
-      .and('should not assign the value', (_, { hasChildren }) => assert.equal(hasChildren, false));
+      .and('should not assign the value', (_, { hasChildren }) => assert.equal(hasChildren, false))
+      .and('should inserted the person node', ({ graph }) => assert(graph.queryByIdentifier('_:person-1')));
   },
   NodeTest
 );
