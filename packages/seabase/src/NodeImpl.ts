@@ -577,6 +577,7 @@ class NodeImpl implements Node {
   #getNodeReferenceOwner(): NodeReferenceOwner {
     return (this.#nodeReferenceOwner ??= {
       atId: this.#atId,
+      isDeleted: () => this.#deleted,
       onWrite: reference => {
         this.#beforeWrite();
 

@@ -5,7 +5,7 @@ import { toCustomPropertyValues } from './toCustomPropertyValues.ts';
 
 const facility = { afterEach, beforeEach, describe, it };
 
-const OWNER = { atId: '_:node', onWrite: () => {} } as const;
+const OWNER = { atId: '_:node', isDeleted: () => false, onWrite: () => {} } as const;
 
 scenario(
   'toCustomPropertyValues() with holes or undefined',

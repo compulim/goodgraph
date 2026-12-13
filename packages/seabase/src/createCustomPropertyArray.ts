@@ -85,11 +85,12 @@ function createMutator(native: Mutator, start: number, end: number): Mutator {
     // Set only after all arguments are validated, the call is rejected atomically.
     mayHaveHoles && (state.mayHaveHoles = true);
 
+    const result = Reflect.apply(native, array, args);
+
+    // Ownership is taken only after the elements are written.
     for (let index = start, { length } = args, stop = end === Infinity ? length : end; index < stop; index++) {
       ownElement(state, args[index]);
     }
-
-    const result = Reflect.apply(native, array, args);
 
     // Methods returning the receiver (e.g. `reverse()`) return the exposed array, the internal array is never leaked.
     return result === array ? this : result;
@@ -157,6 +158,8 @@ function createCustomPropertyArray(
     defineProperty(target, property, descriptor) {
       onWrite();
 
+      let element: CustomPropertyValue | undefined;
+
       if (property === 'length') {
         // Invalid lengths are rejected by the array natively, e.g. RangeError on -1.
         'value' in descriptor && +descriptor.value > target.length && (state.mayHaveHoles = true);
@@ -172,10 +175,9 @@ function createCustomPropertyArray(
 
           if ('value' in descriptor || index >= length) {
             // Defining a new element without value is the same as setting it to `undefined`.
-            const element = toElement(state, descriptor.value);
+            element = toElement(state, descriptor.value);
 
             typeof element === 'undefined' && (state.mayHaveHoles = true);
-            ownElement(state, element);
             'value' in descriptor && (descriptor = { ...descriptor, value: element });
           }
 
@@ -184,7 +186,8 @@ function createCustomPropertyArray(
       }
 
       // Other properties are rejected by the undoable array.
-      return Reflect.defineProperty(target, property, descriptor);
+      // Ownership is taken only after the element is written, the descriptor could be rejected by the undoable array.
+      return Reflect.defineProperty(target, property, descriptor) && (ownElement(state, element), true);
     },
     deleteProperty(target, property) {
       onWrite();
@@ -213,6 +216,8 @@ function createCustomPropertyArray(
 
       onWrite();
 
+      let element: CustomPropertyValue | undefined;
+
       if (property === 'length') {
         // Invalid lengths are rejected by the array natively, e.g. RangeError on -1.
         +value > target.length && (state.mayHaveHoles = true);
@@ -220,16 +225,15 @@ function createCustomPropertyArray(
         const index = toIndex(property);
 
         if (index !== -1) {
-          value = toElement(state, value);
-
-          ownElement(state, value);
+          element = value = toElement(state, value);
 
           (typeof value === 'undefined' || index > target.length) && (state.mayHaveHoles = true);
         }
       }
 
       // Other properties are rejected by the undoable array.
-      return Reflect.set(target, property, value);
+      // Ownership is taken only after the element is written.
+      return Reflect.set(target, property, value) && (ownElement(state, element), true);
     },
     setPrototypeOf() {
       throw new TypeError('Cannot set prototype on a property of a node');

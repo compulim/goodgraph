@@ -13,6 +13,8 @@ type OwnedNodeReference = {
 type NodeReferenceOwner = {
   /** "@id" of the node owning the node reference. */
   readonly atId: NodeIdentifier;
+  /** Returns `true` if the node is deleted, node references owned by a deleted node could be owned by another node. */
+  readonly isDeleted: () => boolean;
   /**
    * Called before ownership is taken and before every write to "@id", it should throw if the owner is not writable,
    * and mark the node reference as modified, so it is saved or discarded with the owner.
@@ -40,7 +42,7 @@ const STATES = new WeakMap<object, NodeReferenceState>();
  *
  * - must not have any other properties and must not reference the node itself
  * - must be extensible with a configurable "@id" data property, e.g. not frozen or sealed
- * - must not be owned by another node, could be shared within the same node
+ * - must not be owned by another node, could be shared within the same node, or owned after the other node is deleted
  *
  * Validation does not take ownership, call `ownNodeReference()` after all elements are validated, so writes are atomic.
  *
@@ -54,13 +56,11 @@ function assertOwnableNodeReference(
 ): NodeReference {
   const state = STATES.get(value);
 
-  if (state?.owner) {
-    if (state.owner !== owner) {
-      throw new TypeError(`Node reference in "${key}" is owned by another node, use a new node reference instead`);
-    }
-
+  if (state?.owner === owner) {
     // Owned by this node, "@id" was validated on every write.
     return value as NodeReference;
+  } else if (state?.owner && !state.owner.isDeleted()) {
+    throw new TypeError(`Node reference in "${key}" is owned by another node, use a new node reference instead`);
   }
 
   const result = safeParse(nodeReferenceSchema, value);
@@ -120,7 +120,7 @@ function installAccessor(value: NodeReference, state: NodeReferenceState): void 
 
       if (!owner) {
         // Ownership is released by rollback, behaves as a plain property, validated when owned again.
-        state.current = atId;
+        state.checkpointed = state.current = atId;
 
         return;
       }
@@ -151,6 +151,7 @@ function installAccessor(value: NodeReference, state: NodeReferenceState): void 
  *
  * Ownership taken and modifications are saved or discarded with the owner, i.e. rolled back when `edit()` fails.
  * After ownership is released by rollback, "@id" behaves as a plain property and the object could be owned again.
+ * Node references owned by a deleted node could be owned by another node, writes to "@id" throw until then.
  */
 function ownNodeReference(owner: NodeReferenceOwner, key: string, value: NodeReference): void {
   const existingState = STATES.get(value);
@@ -169,8 +170,7 @@ function ownNodeReference(owner: NodeReferenceOwner, key: string, value: NodeRef
     STATES.set(value, state);
   }
 
-  // Modifications made while not owned are not tracked, they become the baseline.
-  state.checkpointed = state.current;
+  // Checkpointed "@id" and owner are kept, taking ownership is rolled back with the new owner.
   state.key = key;
   state.owner = owner;
 }

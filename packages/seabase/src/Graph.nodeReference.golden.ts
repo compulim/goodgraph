@@ -722,3 +722,84 @@ scenario(
   },
   NodeTest
 );
+
+scenario(
+  'Node reference rejected by Object.defineProperty() should not be owned',
+  bdd => {
+    bdd
+      .given('a graph with a message referencing a person', createGraphWithReference)
+      .when('a node reference is defined as non-writable', ({ controller, graph }) => {
+        const reference = { '@id': '_:person-1' };
+        let defineError: unknown;
+
+        controller.edit(() => {
+          defineError = captureError(() =>
+            Object.defineProperty(graph.queryByIdentifier('_:message-1')!['sender'], 1, {
+              configurable: false,
+              value: reference,
+              writable: false
+            })
+          );
+        });
+
+        return { defineError, reference };
+      })
+      .then('should throw', (_, { defineError }) => assert.ok(defineError instanceof Error))
+      .and('should not own the node reference', (_, { reference }) =>
+        assert.equal(Object.isExtensible(reference), true)
+      )
+      .and('should allow another node to own the node reference', ({ controller, graph }, { reference }) => {
+        controller.edit(({ insertNode }) => {
+          const message = insertNode('_:message-2');
+
+          message['@type'] = new Set(['Message']);
+          message['sender'] = [reference];
+        });
+
+        assert.equal((graph.queryByIdentifier('_:message-2')!['sender'] as unknown[])[0], reference);
+      });
+  },
+  NodeTest
+);
+
+scenario(
+  'Node reference owned by a deleted node could be reused',
+  bdd => {
+    bdd
+      .given('a graph with a message referencing a person', createGraphWithReference)
+      .and('another person', precondition => {
+        precondition.controller.edit(({ insertNode }) => {
+          insertNode('_:person-2')['@type'] = new Set(['Person']);
+        });
+
+        return precondition;
+      })
+      .when('the message is deleted and its node reference is used by another message', ({ controller, graph }) => {
+        const reference = (graph.queryByIdentifier('_:message-1')!['sender'] as { '@id': string }[])[0]!;
+
+        controller.edit(({ deleteNode }) => {
+          deleteNode('_:message-1');
+        });
+
+        controller.edit(({ insertNode }) => {
+          const message = insertNode('_:message-2');
+
+          message['@type'] = new Set(['Message']);
+          message['sender'] = [reference];
+        });
+
+        controller.edit(() => {
+          reference['@id'] = '_:person-2';
+        });
+
+        return reference;
+      })
+      .then('should be owned by another message', ({ graph }, reference) =>
+        assert.equal((graph.queryByIdentifier('_:message-2')!['sender'] as unknown[])[0], reference)
+      )
+      .and('should reference the other person', ({ graph }) =>
+        assert.deepEqual(graph.queryByIdentifier('_:message-2')!['sender'], [{ '@id': '_:person-2' }])
+      );
+  },
+  NodeTest
+);
