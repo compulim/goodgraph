@@ -802,3 +802,120 @@ scenario(
   },
   NodeTest
 );
+
+scenario(
+  'Throw on node reference with getter "@id"',
+  bdd => {
+    bdd
+      .given('a graph with a message referencing a person', createGraphWithReference)
+      .when('node references with getter "@id" are written', ({ controller, graph }) => {
+        const errors: unknown[] = [];
+
+        controller.edit(() => {
+          const message = graph.queryByIdentifier('_:message-1')!;
+
+          errors.push(
+            captureError(
+              () =>
+                (message['receiver'] = [
+                  {
+                    get '@id'() {
+                      return '_:person-1';
+                    }
+                  }
+                ])
+            )
+          );
+
+          errors.push(
+            captureError(() =>
+              (message['sender'] as unknown[]).push({
+                get '@id'() {
+                  return '_:person-1';
+                }
+              })
+            )
+          );
+        });
+
+        return errors;
+      })
+      .then('should throw on every write', (_, [assignError, pushError]) => {
+        assert.throws(
+          () => {
+            throw assignError;
+          },
+          { message: 'Value of "receiver" must be an array of boolean, number, string, or node reference' }
+        );
+        assert.throws(
+          () => {
+            throw pushError;
+          },
+          { message: 'Element of "sender" must be a boolean, number, string, or node reference' }
+        );
+      })
+      .and('should not modify the message', ({ graph }) => {
+        const message = graph.queryByIdentifier('_:message-1')!;
+
+        assert.equal('receiver' in message, false);
+        assert.deepEqual(message['sender'], [{ '@id': '_:person-1' }]);
+      });
+  },
+  NodeTest
+);
+
+scenario(
+  'Node reference with "@id" redefined as getter after written inside edit()',
+  bdd => {
+    bdd
+      .given('a graph with a message referencing a person', createGraphWithReference)
+      .when('"@id" of the node reference is redefined as a getter after written', ({ controller, graph }) =>
+        captureError(() =>
+          controller.edit(() => {
+            const reference = { '@id': '_:person-1' };
+
+            graph.queryByIdentifier('_:message-1')!['receiver'] = [reference];
+
+            Object.defineProperty(reference, '@id', { enumerable: true, get: () => '_:person-1' });
+          })
+        )
+      )
+      .then('edit() should throw', (_, editError) =>
+        assert.throws(
+          () => {
+            throw editError;
+          },
+          { message: 'Element of "receiver" must be a boolean, number, string, or node reference' }
+        )
+      )
+      .and('should not have the property', ({ graph }) =>
+        assert.equal('receiver' in graph.queryByIdentifier('_:message-1')!, false)
+      );
+  },
+  NodeTest
+);
+
+scenario(
+  'Node reference frozen by userland should still be copied',
+  bdd => {
+    bdd
+      .given('a graph with a message referencing a person', createGraphWithReference)
+      .when('a node reference frozen by userland is written', ({ controller, graph }) => {
+        const reference = Object.freeze({ '@id': '_:person-1' });
+
+        controller.edit(() => {
+          graph.queryByIdentifier('_:message-1')!['receiver'] = [reference];
+        });
+
+        return reference;
+      })
+      .then('should copy the node reference', ({ graph }, reference) => {
+        const [element] = graph.queryByIdentifier('_:message-1')!['receiver'] as unknown[];
+
+        assert.notEqual(element, reference);
+        assert.deepEqual(element, { '@id': '_:person-1' });
+        assert.equal(Object.isFrozen(element), true);
+      });
+  },
+  NodeTest
+);
