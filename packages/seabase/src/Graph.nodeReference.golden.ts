@@ -698,3 +698,107 @@ scenario(
   },
   NodeTest
 );
+
+scenario(
+  'Self-reference by "identifier" of this node',
+  bdd => {
+    bdd
+      .given('a graph with a message', () => {
+        const { controller, graph } = createGraph();
+
+        controller.edit(({ insertNode }) => {
+          insertNode('_:message-1')['@type'] = new Set(['Message']);
+        });
+
+        return { controller, graph };
+      })
+      .when('the message references itself by its "identifier"', ({ controller, graph }) => {
+        let writeError: unknown;
+
+        const editError = captureError(() =>
+          controller.edit(() => {
+            const message = graph.queryByIdentifier('_:message-1')!;
+
+            message.identifier = new Set(['urn:com-example:message:1']);
+
+            writeError = captureError(() => (message['sender'] = [{ '@id': 'urn:com-example:message:1' }]));
+          })
+        );
+
+        return { editError, writeError };
+      })
+      .then('should not throw immediately', (_, { writeError }) => assert.equal(writeError, undefined))
+      .and('edit() should throw', (_, { editError }) =>
+        assert.throws(
+          () => {
+            throw editError;
+          },
+          {
+            message:
+              '"sender" of node "_:message-1" must reference "@id" instead of "identifier" of "urn:com-example:message:1"'
+          }
+        )
+      )
+      .and('should not modify the message', ({ graph }) => {
+        const message = graph.queryByIdentifier('_:message-1')!;
+
+        assert.equal(message.identifier, undefined);
+        assert.equal('sender' in message, false);
+      });
+  },
+  NodeTest
+);
+
+scenario(
+  'Referencing "identifier" which becomes "@id" of another node in the same edit()',
+  bdd => {
+    bdd
+      .given('a graph with a message', () => {
+        const { controller, graph } = createGraph();
+
+        controller.edit(({ insertNode }) => {
+          insertNode('_:message-1')['@type'] = new Set(['Message']);
+        });
+
+        return { controller, graph };
+      })
+      .when(
+        'the message references its "identifier", which is then moved to "@id" of a new message',
+        ({ controller, graph }) =>
+          controller.edit(({ insertNode }) => {
+            const message1 = graph.queryByIdentifier('_:message-1')!;
+
+            message1.identifier = new Set(['urn:com-example:message:1']);
+            message1['sender'] = [{ '@id': 'urn:com-example:message:1' }];
+
+            insertNode('urn:com-example:message:1')['@type'] = new Set(['Message']);
+
+            message1.identifier = undefined;
+          })
+      )
+      .then('should affect both messages', (_, affectedNodeIdentifiers) =>
+        assert.deepEqual(Array.from(affectedNodeIdentifiers).sort(), ['_:message-1', 'urn:com-example:message:1'])
+      )
+      .and('should reference the new message', ({ graph }) =>
+        assert.deepEqual(graph.queryByIdentifier('_:message-1')!['sender'], [{ '@id': 'urn:com-example:message:1' }])
+      )
+      .and('should not have "identifier"', ({ graph }) =>
+        assert.equal(graph.queryByIdentifier('_:message-1')!.identifier, undefined)
+      )
+      .and('should have the new message', ({ graph }) =>
+        assert.deepEqual(graph.queryByIdentifier('urn:com-example:message:1')!['@type'], new Set(['Message']))
+      )
+      .when('deleting the new message while still referenced', ({ controller }) =>
+        captureError(() => controller.edit(({ deleteNode }) => deleteNode('urn:com-example:message:1')))
+      )
+      .then('edit() should throw', (_, editError) =>
+        assert.throws(
+          () => {
+            throw editError;
+          },
+          { message: 'Node "urn:com-example:message:1" referenced by "sender" of node "_:message-1" does not exist' }
+        )
+      );
+  },
+  NodeTest
+);
