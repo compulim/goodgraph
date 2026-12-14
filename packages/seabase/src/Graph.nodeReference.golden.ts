@@ -297,12 +297,12 @@ scenario(
       .given('a graph with 2 persons and 2 messages', createGraphWithTwoMessages)
       .when('a node reference is shared by 2 messages and modified inside edit()', ({ controller, graph }) => {
         controller.edit(() => {
-          const reference = { '@id': '_:person-1' };
+          const references = [{ '@id': '_:person-1' }];
 
-          graph.queryByIdentifier('_:message-1')!['sender'] = [reference];
-          graph.queryByIdentifier('_:message-2')!['sender'] = [reference];
+          graph.queryByIdentifier('_:message-1')!['sender'] = references;
+          graph.queryByIdentifier('_:message-2')!['sender'] = references;
 
-          reference['@id'] = '_:person-2';
+          references[0]!['@id'] = '_:person-2';
         });
       })
       .then('should affect both messages', ({ graph }) => {
