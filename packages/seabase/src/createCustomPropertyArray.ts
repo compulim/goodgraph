@@ -1,5 +1,6 @@
 import { createUndoableArray, Symbol as UndoableSymbol, type UndoableArray } from '@compulim/undoability';
 import { forEachArrayElement, toIndex } from './forEachArrayElement.ts';
+import { OwnedNodeReference } from './OwnedNodeReference.ts';
 import { type NodeIdentifier } from './schema/NodeIdentifier.ts';
 import { type NodeReference } from './schema/NodeReference.ts';
 import { toCustomPropertyElement, toFrozenNodeReference } from './toCustomPropertyElement.ts';
@@ -31,21 +32,18 @@ type CustomPropertyArrayState = {
   readonly key: string;
   /** Set when a write may have added holes or `undefined`, only flagged arrays are scanned by `compact()`. */
   mayHaveHoles: boolean;
-  /** Set when a write may have added unfrozen node references, only flagged arrays are scanned by `freeze()`. */
-  mayHaveUnfrozen: boolean;
+  /** Set when a write may have added node references not yet owned (copied), only flagged arrays are scanned by `freeze()`. */
+  mayHaveUnowned: boolean;
   readonly onWrite: () => void;
 };
 
 type Mutator = (this: unknown, ...args: unknown[]) => unknown;
 
-/** Node references copied and frozen by `freeze()`, they never change, `freeze()` skips them. */
-const FROZEN = new WeakSet<object>();
-
 /** Reads the state of the exposed array, only available when read directly from the exposed array (not inherited). */
 const STATE = Symbol('state');
 
-function isUnfrozenNodeReference(value: unknown): boolean {
-  return typeof value === 'object' && value !== null && !FROZEN.has(value);
+function isUnownedNodeReference(value: unknown): boolean {
+  return typeof value === 'object' && value !== null && !OwnedNodeReference.isOwned(value);
 }
 
 function createElementError(key: string): TypeError {
@@ -67,7 +65,7 @@ function toElement(state: CustomPropertyArrayState, value: unknown): CustomPrope
   const element = toCustomPropertyElement(atId, key, value, () => createElementError(key));
 
   // Set even if the write is rejected later, `freeze()` will scan an extra array at most.
-  isUnfrozenNodeReference(element) && (state.mayHaveUnfrozen = true);
+  isUnownedNodeReference(element) && (state.mayHaveUnowned = true);
 
   return element;
 }
@@ -170,7 +168,7 @@ function createCustomPropertyArray(
     atId,
     key,
     mayHaveHoles: false,
-    mayHaveUnfrozen: values.some(isUnfrozenNodeReference),
+    mayHaveUnowned: values.some(isUnownedNodeReference),
     onWrite
   };
 
@@ -276,18 +274,15 @@ function createCustomPropertyArray(
   };
 
   const freeze = (): void => {
-    if (!state.mayHaveUnfrozen) {
+    if (!state.mayHaveUnowned) {
       return;
     }
 
-    state.mayHaveUnfrozen = false;
+    state.mayHaveUnowned = false;
 
     forEachArrayElement(array, (value, index) => {
-      if (isUnfrozenNodeReference(value)) {
-        const frozen = toFrozenNodeReference(atId, key, value as object, () => createElementError(key));
-
-        FROZEN.add(frozen);
-        array[index] = frozen;
+      if (isUnownedNodeReference(value)) {
+        array[index] = toFrozenNodeReference(atId, key, value as object, () => createElementError(key));
       }
     });
   };
@@ -300,7 +295,7 @@ function createCustomPropertyArray(
     array[UndoableSymbol.restore]();
     // Arrays are compacted and frozen when checkpointed.
     state.mayHaveHoles = false;
-    state.mayHaveUnfrozen = false;
+    state.mayHaveUnowned = false;
   };
 
   return { array, checkpoint, compact, exposed, freeze, restore };

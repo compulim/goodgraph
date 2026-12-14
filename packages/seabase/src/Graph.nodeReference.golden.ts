@@ -406,13 +406,13 @@ scenario(
           () => {
             throw outsideEditError;
           },
-          { message: "Cannot assign to read only property '@id' of object '#<Object>'", name: 'TypeError' }
+          { message: "Cannot assign to read only property '@id' of object '#<OwnedNodeReference>'", name: 'TypeError' }
         );
         assert.throws(
           () => {
             throw atIdError;
           },
-          { message: "Cannot assign to read only property '@id' of object '#<Object>'", name: 'TypeError' }
+          { message: "Cannot assign to read only property '@id' of object '#<OwnedNodeReference>'", name: 'TypeError' }
         );
         assert.throws(
           () => {
@@ -424,7 +424,7 @@ scenario(
           () => {
             throw deleteError;
           },
-          { message: "Cannot delete property '@id' of #<Object>", name: 'TypeError' }
+          { message: "Cannot delete property '@id' of #<OwnedNodeReference>", name: 'TypeError' }
         );
       })
       .and('should not modify the node reference', ({ graph }) =>
