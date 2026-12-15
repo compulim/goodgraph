@@ -1,15 +1,16 @@
 import { scenario } from '@testduet/given-when-then';
 import assert from 'node:assert';
 import { afterEach, beforeEach, describe, it } from 'node:test';
+import { getKey } from './getKey.ts';
 import { SortedBin } from './SortedBin.ts';
 
 function toArrays<T>(sortedBin: SortedBin<T>): T[][] {
-  return sortedBin.values().map(bin => Array.from(bin.values()));
+  return sortedBin.values().map(bin => Array.from(bin));
 }
 
 /** Adds the value and returns the keys before the value is added. */
 function addAndSnapshotKeys<T>(sortedBin: SortedBin<T>, value: T): { binKeys: readonly object[]; key: object } {
-  const snapshot = { binKeys: sortedBin.values().map(bin => bin.key), key: sortedBin.key };
+  const snapshot = { binKeys: sortedBin.values().map(bin => getKey(bin)), key: sortedBin.key };
 
   sortedBin.add(value);
 
@@ -61,9 +62,12 @@ scenario(
         ])
       )
       .and('should change the key', (sortedBin, { key }) => assert.notEqual(sortedBin.key, key))
+      .and('should change the key of the parent, same as the key', (sortedBin, { key }) =>
+        assert.notEqual(getKey(sortedBin.values()), key)
+      )
       .and('should only change the key of the second bin', (sortedBin, { binKeys }) =>
         assert.deepEqual(
-          sortedBin.values().map((bin, index) => bin.key === binKeys[index]),
+          sortedBin.values().map((bin, index) => getKey(bin) === binKeys[index]),
           [true, false, true]
         )
       )
@@ -76,9 +80,12 @@ scenario(
         ])
       )
       .and('should change the key', (sortedBin, { key }) => assert.notEqual(sortedBin.key, key))
+      .and('should change the key of the parent, same as the key', (sortedBin, { key }) =>
+        assert.notEqual(getKey(sortedBin.values()), key)
+      )
       .and('should only change the key of the second bin', (sortedBin, { binKeys }) =>
         assert.deepEqual(
-          sortedBin.values().map((bin, index) => bin.key === binKeys[index]),
+          sortedBin.values().map((bin, index) => getKey(bin) === binKeys[index]),
           [true, false, true]
         )
       )
@@ -94,13 +101,13 @@ scenario(
       .and('should change the key', (sortedBin, { key }) => assert.notEqual(sortedBin.key, key))
       .and('should only keep the keys of the first and the last bins', (sortedBin, { binKeys }) =>
         assert.deepEqual(
-          sortedBin.values().map(bin => binKeys.includes(bin.key)),
+          sortedBin.values().map(bin => binKeys.includes(getKey(bin))),
           [true, false, false, true]
         )
       )
       .and('should keep the keys of the first and the last bins at their positions', (sortedBin, { binKeys }) => {
-        assert.equal(sortedBin.values()[0]?.key, binKeys[0]);
-        assert.equal(sortedBin.values()[3]?.key, binKeys[2]);
+        assert.equal(getKey(sortedBin.values()[0] ?? []), binKeys[0]);
+        assert.equal(getKey(sortedBin.values()[3] ?? []), binKeys[2]);
       });
 
     bdd

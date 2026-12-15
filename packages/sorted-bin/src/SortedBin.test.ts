@@ -1,6 +1,7 @@
 import { scenario } from '@testduet/given-when-then';
 import { expect } from 'expect';
 import { afterEach, beforeEach, describe, it } from 'node:test';
+import { getKey } from './getKey.ts';
 import { SortedBin } from './SortedBin.ts';
 
 const facility = { afterEach, beforeEach, describe, it };
@@ -11,7 +12,7 @@ const compareNumber = (x: number, y: number): number => x - y;
 const compareItem = (x: Item, y: Item): number => x.order - y.order;
 
 function flatten<T>(sortedBin: SortedBin<T>): T[] {
-  return sortedBin.values().flatMap(bin => Array.from(bin.values()));
+  return sortedBin.values().flat();
 }
 
 function catchError(fn: () => unknown): unknown {
@@ -55,9 +56,20 @@ scenario(
       })
       .when('a value is added', ({ sortedBin }) => sortedBin.add(3))
       .then('should change the key', ({ key, sortedBin }) => expect(sortedBin.key).not.toBe(key))
+      .and('should change the key of the previously returned array', ({ bins, key }) =>
+        expect(getKey(bins)).not.toBe(key)
+      )
+      .and('should have the same key from getKey() and the key property', ({ bins, sortedBin }) =>
+        expect(getKey(bins)).toBe(sortedBin.key)
+      )
       .and('should reflect the change on the previously returned array', ({ bins }) =>
-        expect(Array.from(bins[0]?.values() ?? [])).toEqual([1, 2, 3])
+        expect(Array.from(bins[0] ?? [])).toEqual([1, 2, 3])
       );
+
+    bdd
+      .given('a plain array', () => [1, 2, 3])
+      .when('getKey() is called', array => catchError(() => getKey(array)))
+      .then('should throw TypeError', (_, outcome) => expect(outcome).toBeInstanceOf(TypeError));
 
     bdd
       .given('a sorted bin with values', () => {
@@ -66,19 +78,19 @@ scenario(
         sortedBin.add(1);
         sortedBin.add(2);
 
-        return { binKey: sortedBin.values()[0]?.key, key: sortedBin.key, sortedBin };
+        return { binKey: getKey(sortedBin.values()[0] ?? []), key: sortedBin.key, sortedBin };
       })
       .when('a value not in the sorted bin is deleted', ({ sortedBin }) => sortedBin.delete(3))
       .then('should return false', (_, outcome) => expect(outcome).toBe(false))
       .and('should not change the key', ({ key, sortedBin }) => expect(sortedBin.key).toBe(key))
       .and('should not change the key of the bin', ({ binKey, sortedBin }) =>
-        expect(sortedBin.values()[0]?.key).toBe(binKey)
+        expect(getKey(sortedBin.values()[0] ?? [])).toBe(binKey)
       )
       .when('a value in the sorted bin is deleted', ({ sortedBin }) => sortedBin.delete(1))
       .then('should return true', (_, outcome) => expect(outcome).toBe(true))
       .and('should change the key', ({ key, sortedBin }) => expect(sortedBin.key).not.toBe(key))
       .and('should change the key of the bin', ({ binKey, sortedBin }) =>
-        expect(sortedBin.values()[0]?.key).not.toBe(binKey)
+        expect(getKey(sortedBin.values()[0] ?? [])).not.toBe(binKey)
       )
       .and('should remove the value', ({ sortedBin }) => expect(flatten(sortedBin)).toEqual([2]))
       .when('the last value is deleted', ({ sortedBin }) => sortedBin.delete(2))
@@ -114,7 +126,7 @@ scenario(
         expect(flatten(sortedBin).map(({ id }) => id)).toEqual(['d', 'a', 'b', 'c', 'e'])
       )
       .and('should be chunked into bins', sortedBin =>
-        expect(sortedBin.values().map(bin => bin.values().map(({ id }) => id))).toEqual([['d', 'a'], ['b'], ['c', 'e']])
+        expect(sortedBin.values().map(bin => bin.map(({ id }) => id))).toEqual([['d', 'a'], ['b'], ['c', 'e']])
       )
       .when('deleting a value which compare equal but not the same', sortedBin =>
         sortedBin.delete({ id: 'x', order: 1 })
@@ -157,7 +169,7 @@ scenario(
         expect(() => Object.setPrototypeOf(bins, null)).toThrow(TypeError);
       })
       .and('modifying values of a bin should throw', sortedBin => {
-        const values = sortedBin.values()[0]?.values() as unknown as number[];
+        const values = sortedBin.values()[0] as unknown as number[];
 
         expect(() => values.push(3)).toThrow(TypeError);
         expect(() => values.sort((x, y) => y - x)).toThrow(TypeError);
@@ -170,9 +182,8 @@ scenario(
         expect(sortedBin.values()).toHaveLength(1);
         expect(flatten(sortedBin)).toEqual([1, 2]);
       })
-      .and('bin should be frozen', sortedBin => expect(Object.isFrozen(sortedBin.values()[0])).toBe(true))
       .and('should support non-mutating array methods', sortedBin => {
-        const values = sortedBin.values()[0]?.values();
+        const values = sortedBin.values()[0];
 
         expect(values?.map(value => value * 10)).toEqual([10, 20]);
         expect(values?.indexOf(2)).toBe(1);
@@ -247,9 +258,11 @@ scenario(
       .when('values are randomly added and deleted', ({ random, reference, sortedBin }) => {
         const keys = new Set<object>();
         let numKeyUnchanged = 0;
+        let numBinChangedWithoutKeyChange = 0;
 
         for (let index = 0; index < 2_000; index++) {
           const key = sortedBin.key;
+          const binKeys = sortedBin.values().map(bin => getKey(bin));
 
           if (reference.length && random() < 0.4) {
             const [item] = reference.splice(Math.floor(random() * reference.length), 1) as [Item];
@@ -265,23 +278,31 @@ scenario(
             sortedBin.add(item);
           }
 
+          const nextBinKeys = sortedBin.values().map(bin => getKey(bin));
+          const isBinChanged =
+            nextBinKeys.length !== binKeys.length || nextBinKeys.some((binKey, index) => binKey !== binKeys[index]);
+
           sortedBin.key === key && numKeyUnchanged++;
+          isBinChanged && sortedBin.key === key && numBinChangedWithoutKeyChange++;
           keys.add(sortedBin.key);
 
           expect(flatten(sortedBin)).toEqual(reference);
 
           for (const bin of sortedBin.values()) {
-            expect(bin.values().length).toBeGreaterThan(0);
-            expect(bin.values().length).toBeLessThanOrEqual(8);
+            expect(bin.length).toBeGreaterThan(0);
+            expect(bin.length).toBeLessThanOrEqual(8);
           }
         }
 
-        return { keys, numKeyUnchanged };
+        return { keys, numBinChangedWithoutKeyChange, numKeyUnchanged };
       })
       .then('should change key on every operation', (_, { keys, numKeyUnchanged }) => {
         expect(numKeyUnchanged).toBe(0);
         expect(keys.size).toBe(2_000);
-      });
+      })
+      .and('should change key whenever any bin is changed', (_, { numBinChangedWithoutKeyChange }) =>
+        expect(numBinChangedWithoutKeyChange).toBe(0)
+      );
   },
   facility
 );
