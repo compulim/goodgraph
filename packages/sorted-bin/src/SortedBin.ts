@@ -1,13 +1,12 @@
 import binarySearch from './binarySearch.ts';
 import createReadonlyArrayView from './createReadonlyArrayView.ts';
 
-type Bin<T> = {
-  /** Object for checking version. A new object is returned after the content of this bin has changed. */
-  get key(): object;
-
-  /** Returns a live, read-only array of sorted values in this bin. */
-  values(): readonly T[];
-};
+/**
+ * A live, read-only array of sorted values in a bin.
+ *
+ * Use `getKey()` to retrieve the object for checking version, a new object is returned after the content has changed.
+ */
+type Bin<T> = readonly T[];
 
 type SortedBinInit = {
   /**
@@ -20,8 +19,8 @@ type SortedBinInit = {
 
 type BinState<T> = {
   readonly array: T[];
-  readonly bin: Bin<T>;
   key: object;
+  readonly view: Bin<T>;
 };
 
 const DEFAULT_MAX_QUORUM = 2_000;
@@ -32,17 +31,11 @@ function createKey(): object {
 
 function createBinState<T>(): BinState<T> {
   const array: T[] = [];
-  const view = createReadonlyArrayView(array);
 
   const state: BinState<T> = {
     array,
-    bin: Object.freeze({
-      get key() {
-        return state.key;
-      },
-      values: () => view
-    }),
-    key: createKey()
+    key: createKey(),
+    view: createReadonlyArrayView(array, () => state.key)
   };
 
   return state;
@@ -62,7 +55,7 @@ class SortedBin<T> {
 
     this.#compareFn = compareFn;
     this.#maxQuorum = maxQuorum;
-    this.#binsView = createReadonlyArrayView(this.#bins);
+    this.#binsView = createReadonlyArrayView(this.#bins, () => this.#key);
   }
 
   /** Bins exposed to userland, must be kept in sync with `#binStates`. */
@@ -73,7 +66,11 @@ class SortedBin<T> {
   #key: object = createKey();
   readonly #maxQuorum: number;
 
-  /** Object for checking version. A new object is returned after any value is added or deleted. */
+  /**
+   * Object for checking version. A new object is returned after any value is added or deleted.
+   *
+   * Same as `getKey(sortedBin.values())`.
+   */
   get key(): object {
     return this.#key;
   }
@@ -87,7 +84,7 @@ class SortedBin<T> {
 
       binState.array.push(value);
       binStates.push(binState);
-      this.#bins.push(binState.bin);
+      this.#bins.push(binState.view);
       this.#key = createKey();
 
       return;
@@ -157,7 +154,11 @@ class SortedBin<T> {
     return false;
   }
 
-  /** Returns a live, read-only array of bins. */
+  /**
+   * Returns a live, read-only array of bins, each bin is a live, read-only array of sorted values.
+   *
+   * Use `getKey()` on the returned array or any of its bins to retrieve the object for checking version.
+   */
   values(): readonly Bin<T>[] {
     return this.#binsView;
   }
@@ -178,7 +179,7 @@ class SortedBin<T> {
     }
 
     this.#binStates.splice(binIndex + 1, 0, nextBinState);
-    this.#bins.splice(binIndex + 1, 0, nextBinState.bin);
+    this.#bins.splice(binIndex + 1, 0, nextBinState.view);
   }
 }
 

@@ -13,14 +13,10 @@ class SortedBin<T> {
 
   get key(): object; // Object for checking version (more or less equality check).
 
-  values(): readonly Bin<T>[];
+  values(): readonly (readonly T[])[]; // Bins, each bin is an array of values.
 }
 
-type Bin<T> = {
-  get key(): object; // Object for checking version (more or less equality check).
-
-  values(): readonly T[];
-}
+function getKey(array: readonly unknown[]): object; // Object for checking version of bins or a bin.
 ```
 
 ### Based on insertion sort
@@ -123,6 +119,6 @@ To check if an array is changed or not, we use a `key` object, which return an o
 
 Userland is not allowed to modify the array (throw like frozen). However, when an new element is added, our code can set the internal state. After the internal state is changed, `key` object will be updated to a new value so equality check can be used to detect if the array has changed.
 
-Both 1st level and 2nd level array use this mechanism.
+Both 1st level and 2nd level array use this mechanism. The `key` object is retrieved by `getKey(array)`.
 
-Not sure if it should be exposed as `Proxy` or an `ArrayLike` class.
+Arrays are exposed as `Proxy` of the internal arrays, so they work with every function of `Array.prototype`, e.g. `sortedBin.values().flat()`.

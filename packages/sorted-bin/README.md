@@ -5,7 +5,7 @@ A high performance sorted list for UI needs. See [`DESIGN.md`](./DESIGN.md) for 
 ## How to use
 
 ```ts
-import { SortedBin } from '@compulim/sorted-bin';
+import { getKey, SortedBin } from '@compulim/sorted-bin';
 
 const sortedBin = new SortedBin<number>((x, y) => x - y, { maxQuorum: 2_000 });
 
@@ -13,10 +13,12 @@ sortedBin.add(2);
 sortedBin.add(1);
 sortedBin.delete(2); // true
 
-const bins = sortedBin.values(); // Live, read-only array of bins.
+const bins = sortedBin.values(); // Live, read-only array of bins, each bin is a live, read-only array of values.
 
-bins[0].values(); // [1], live, read-only array of values.
-bins[0].key; // A new object is returned after the bin has changed.
+bins[0]; // [1]
+bins.flat(); // [1]
+getKey(bins[0]); // A new object is returned after the bin has changed.
+getKey(bins); // A new object is returned after any value is added or deleted, same as `sortedBin.key`.
 sortedBin.key; // A new object is returned after any value is added or deleted.
 ```
 
@@ -27,6 +29,7 @@ sortedBin.key; // A new object is returned after any value is added or deleted.
 - Values compared equal are kept in the order they were added
 - `delete()` uses `Object.is()` and only searches values compared equal to the value, do not mutate the sort key of an added value; delete it, mutate, then add it back
 - Arrays returned by `values()` are live views; modifying them throws `TypeError`
+- Arrays returned by `values()` work with every function of `Array.prototype` the same as a frozen array, e.g. `flat()`; however, they are not frozen and cannot be frozen
 
 ## Benchmark
 

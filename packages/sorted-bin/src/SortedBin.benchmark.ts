@@ -56,7 +56,7 @@ const implementations: readonly Implementation[] = [
       let sum = 0;
 
       for (const bin of (container as SortedBin<number>).values()) {
-        sum += sumArray(bin.values());
+        sum += sumArray(bin);
       }
 
       return sum;
