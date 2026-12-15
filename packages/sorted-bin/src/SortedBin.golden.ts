@@ -49,7 +49,19 @@ scenario(
           [10, 11, 12, 13, 14, 15, 16, 17, 18, 19],
           [20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
         ])
-      );
+      )
+      .and('flat() should return flattened', sortedBin => {
+        assert.deepEqual(
+          sortedBin.values().flat(),
+          [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
+        );
+      })
+      .and('Array.prototype.flat() should return flattened', sortedBin => {
+        assert.deepEqual(
+          Array.prototype.flat.call(sortedBin.values()),
+          [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
+        );
+      });
 
     bdd
       .given('a sorted bin of 0...29 with max quorum of 12', createSortedBinOf30)
