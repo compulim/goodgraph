@@ -102,9 +102,12 @@ const implementations: readonly Implementation[] = [
   }
 ];
 
-// Deterministic pseudo-random numbers, values could repeat.
-function createRandomValues(size: number, seed: number = 1): number[] {
-  return Array.from({ length: size }, () => (seed = (seed * 16807) % 2147483647) % (size * 10));
+/** Deterministic pseudo-random numbers in `[0, size * 10)`, values could repeat. */
+function createRandomValues(
+  size: number,
+  { count = size, seed = 1 }: { count?: number; seed?: number } = {}
+): number[] {
+  return Array.from({ length: count }, () => (seed = (seed * 16807) % 2147483647) % (size * 10));
 }
 
 function createFilled(implementation: Implementation, values: readonly number[]): unknown {
@@ -144,7 +147,8 @@ const scenarios: readonly Scenario<Implementation>[] = [
     setup: (implementation, size) => {
       let container = createFilled(implementation, createRandomValues(size));
       const maxBatchSize = getMaxBatchSize(size);
-      const values = createRandomValues(1024, 7);
+      // Same range as the initial values, so values are added at random positions rather than near the start or the end.
+      const values = createRandomValues(size, { count: 1024, seed: 7 });
       const added: number[] = [];
       let index = 0;
 
