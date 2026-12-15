@@ -14,7 +14,7 @@ When the child node is being edited, it need to be removed from the internal lis
 
 The element in the list could probably looks like:
 
-```
+```jsonc
 {
   "@id": "_:message-1", // Mapped to output
   "temporalNumber": 1796083200000 // 2026-12-01T00:00:00.000Z, number is easier for sorting
