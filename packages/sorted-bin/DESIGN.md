@@ -6,7 +6,7 @@ A high performance sorted list for UI needs.
 
 ```
 class SortedBin<T> {
-  constructor(comparer: (x: T, y: T) => number) {}
+  constructor(compareFn: (x: T, y: T) => number) {}
 
   add(value: T): void; // Insertion sort.
   delete(value: T): boolean;
@@ -31,7 +31,7 @@ Same as `add()`, when an element is removed by `remove()`, it is removed from th
 
 ### Getting the sorted values
 
-`sortedBins.bins()` return a "2D array"-like object. The first level contains a bin of entries (of type `Bin`). The second level contains a limited number of entries. Conceptually, we have 3,000 items and the quorum is 1,000.
+`sortedBins.bins()` return a "2D array"-like object. The first level contains a bin of entries (of type `Bin`). The second level contains a limited number of entries. Conceptually, we have 3,000 items and each bin has about 1,000 items.
 
 ```
 [
@@ -41,11 +41,13 @@ Same as `add()`, when an element is removed by `remove()`, it is removed from th
 ]
 ```
 
-### Quorum and rebalancing
+Bins are not aligned to fixed index ranges. After adding, deleting and rebalancing, a bin could have any number of entries between 1 and "max quorum".
 
-The quorum (1000) is configurable and it is not a strict value. There is another configurable "max quorum" number.
+### Max quorum and rebalancing
 
-Let's say, the quorum is 10 and max quorum is 12. The following is what conceptually stored.
+The "max quorum" (defaults to 2,000) is configurable. It is the maximum number of elements in a bin.
+
+Let's say, the max quorum is 12. The following is what conceptually stored.
 
 ```
 [
@@ -85,18 +87,18 @@ When a node with temporal number 10.5 is added.
 ]
 ```
 
-After rebalance.
+After rebalance, the overflowing array is split into 2 arrays of similar size, the first array takes the extra element if any. Other arrays are not touched, so rebalancing is local and their `key` objects are kept.
 
 ```
 [
-  [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
-  [10, 10.5, 11, 12, 13, 14, 14.5, 15, 15.5, 16], // 10 elements after rebalance
-  [17, 18, 19, 20, 21, 22, 23, 24, 25, 26], // 10 elements after rebalance
-  [27, 28, 29]
+  [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], // Not touched
+  [10, 10.5, 11, 12, 13, 14, 14.5], // 7 elements after rebalance
+  [15, 15.5, 16, 17, 18, 19], // 6 elements after rebalance
+  [20, 21, 22, 23, 24, 25, 26, 27, 28, 29] // Not touched
 ]
 ```
 
-Minimum quorum is 0. That means, if a second level array is emptied, it will be removed from the first level.
+There is no minimum quorum. That means, if a second level array is emptied, it will be removed from the first level.
 
 ```
 [

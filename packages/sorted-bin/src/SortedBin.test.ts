@@ -1,0 +1,287 @@
+import { scenario } from '@testduet/given-when-then';
+import { expect } from 'expect';
+import { afterEach, beforeEach, describe, it } from 'node:test';
+import { SortedBin } from './SortedBin.ts';
+
+const facility = { afterEach, beforeEach, describe, it };
+
+type Item = { readonly id: string; readonly order: number };
+
+const compareNumber = (x: number, y: number): number => x - y;
+const compareItem = (x: Item, y: Item): number => x.order - y.order;
+
+function flatten<T>(sortedBin: SortedBin<T>): T[] {
+  return sortedBin.values().flatMap(bin => Array.from(bin.values()));
+}
+
+function catchError(fn: () => unknown): unknown {
+  try {
+    fn();
+  } catch (error) {
+    return error;
+  }
+
+  return undefined;
+}
+
+scenario(
+  'SortedBin with default max quorum',
+  bdd => {
+    bdd
+      .given('an empty sorted bin', () => new SortedBin<number>(compareNumber))
+      .when('it is read', () => {})
+      .then('should have no bins', sortedBin => expect(sortedBin.values()).toEqual([]))
+      .and('should have a key', sortedBin => expect(typeof sortedBin.key).toBe('object'))
+      .and('should return the same array on every call', sortedBin =>
+        expect(sortedBin.values()).toBe(sortedBin.values())
+      )
+      .and('should return an array', sortedBin => expect(Array.isArray(sortedBin.values())).toBe(true))
+      .when('values are added out of order', sortedBin => {
+        sortedBin.add(3);
+        sortedBin.add(1);
+        sortedBin.add(2);
+      })
+      .then('should be sorted', sortedBin => expect(flatten(sortedBin)).toEqual([1, 2, 3]))
+      .and('should have a single bin', sortedBin => expect(sortedBin.values()).toHaveLength(1));
+
+    bdd
+      .given('a sorted bin with values', () => {
+        const sortedBin = new SortedBin<number>(compareNumber);
+
+        sortedBin.add(1);
+        sortedBin.add(2);
+
+        return { bins: sortedBin.values(), key: sortedBin.key, sortedBin };
+      })
+      .when('a value is added', ({ sortedBin }) => sortedBin.add(3))
+      .then('should change the key', ({ key, sortedBin }) => expect(sortedBin.key).not.toBe(key))
+      .and('should reflect the change on the previously returned array', ({ bins }) =>
+        expect(Array.from(bins[0]?.values() ?? [])).toEqual([1, 2, 3])
+      );
+
+    bdd
+      .given('a sorted bin with values', () => {
+        const sortedBin = new SortedBin<number>(compareNumber);
+
+        sortedBin.add(1);
+        sortedBin.add(2);
+
+        return { binKey: sortedBin.values()[0]?.key, key: sortedBin.key, sortedBin };
+      })
+      .when('a value not in the sorted bin is deleted', ({ sortedBin }) => sortedBin.delete(3))
+      .then('should return false', (_, outcome) => expect(outcome).toBe(false))
+      .and('should not change the key', ({ key, sortedBin }) => expect(sortedBin.key).toBe(key))
+      .and('should not change the key of the bin', ({ binKey, sortedBin }) =>
+        expect(sortedBin.values()[0]?.key).toBe(binKey)
+      )
+      .when('a value in the sorted bin is deleted', ({ sortedBin }) => sortedBin.delete(1))
+      .then('should return true', (_, outcome) => expect(outcome).toBe(true))
+      .and('should change the key', ({ key, sortedBin }) => expect(sortedBin.key).not.toBe(key))
+      .and('should change the key of the bin', ({ binKey, sortedBin }) =>
+        expect(sortedBin.values()[0]?.key).not.toBe(binKey)
+      )
+      .and('should remove the value', ({ sortedBin }) => expect(flatten(sortedBin)).toEqual([2]))
+      .when('the last value is deleted', ({ sortedBin }) => sortedBin.delete(2))
+      .then('should remove the bin', ({ sortedBin }) => expect(sortedBin.values()).toEqual([]));
+
+    bdd
+      .given('an empty sorted bin', () => new SortedBin<number>(compareNumber))
+      .when('deleting a value', sortedBin => sortedBin.delete(1))
+      .then('should return false', (_, outcome) => expect(outcome).toBe(false));
+  },
+  facility
+);
+
+scenario(
+  'SortedBin with values compared equal',
+  bdd => {
+    const a: Item = { id: 'a', order: 1 };
+    const b: Item = { id: 'b', order: 1 };
+    const c: Item = { id: 'c', order: 1 };
+    const d: Item = { id: 'd', order: 0 };
+    const e: Item = { id: 'e', order: 2 };
+
+    bdd
+      .given('a sorted bin with max quorum of 2', () => new SortedBin<Item>(compareItem, { maxQuorum: 2 }))
+      .when('values are added', sortedBin => {
+        sortedBin.add(e);
+        sortedBin.add(a);
+        sortedBin.add(b);
+        sortedBin.add(d);
+        sortedBin.add(c);
+      })
+      .then('should keep values compared equal in the order they were added', sortedBin =>
+        expect(flatten(sortedBin).map(({ id }) => id)).toEqual(['d', 'a', 'b', 'c', 'e'])
+      )
+      .and('should be chunked into bins', sortedBin =>
+        expect(sortedBin.values().map(bin => bin.values().map(({ id }) => id))).toEqual([['d', 'a'], ['b'], ['c', 'e']])
+      )
+      .when('deleting a value which compare equal but not the same', sortedBin =>
+        sortedBin.delete({ id: 'x', order: 1 })
+      )
+      .then('should return false', (_, outcome) => expect(outcome).toBe(false))
+      .and('should not delete anything', sortedBin => expect(flatten(sortedBin)).toHaveLength(5))
+      .when('deleting a value in the next bin among values compared equal', sortedBin => sortedBin.delete(c))
+      .then('should return true', (_, outcome) => expect(outcome).toBe(true))
+      .and('should delete the value', sortedBin =>
+        expect(flatten(sortedBin).map(({ id }) => id)).toEqual(['d', 'a', 'b', 'e'])
+      )
+      .when('deleting the same value again', sortedBin => sortedBin.delete(c))
+      .then('should return false', (_, outcome) => expect(outcome).toBe(false));
+  },
+  facility
+);
+
+scenario(
+  'Read-only arrays',
+  bdd => {
+    bdd
+      .given('a sorted bin with values', () => {
+        const sortedBin = new SortedBin<number>(compareNumber);
+
+        sortedBin.add(1);
+        sortedBin.add(2);
+
+        return sortedBin;
+      })
+      .when('it is read', () => {})
+      .then('modifying bins should throw', sortedBin => {
+        const bins = sortedBin.values() as unknown as unknown[];
+
+        expect(() => bins.push(1)).toThrow(TypeError);
+        expect(() => bins.pop()).toThrow(TypeError);
+        expect(() => (bins[0] = 1)).toThrow(TypeError);
+        expect(() => (bins.length = 0)).toThrow(TypeError);
+        expect(() => delete bins[0]).toThrow(TypeError);
+        expect(() => Object.freeze(bins)).toThrow(TypeError);
+        expect(() => Object.setPrototypeOf(bins, null)).toThrow(TypeError);
+      })
+      .and('modifying values of a bin should throw', sortedBin => {
+        const values = sortedBin.values()[0]?.values() as unknown as number[];
+
+        expect(() => values.push(3)).toThrow(TypeError);
+        expect(() => values.sort((x, y) => y - x)).toThrow(TypeError);
+        expect(() => values.reverse()).toThrow(TypeError);
+        expect(() => values.splice(0, 1)).toThrow(TypeError);
+        expect(() => (values[0] = 0)).toThrow(TypeError);
+        expect(() => Object.defineProperty(values, 0, { value: 0 })).toThrow(TypeError);
+      })
+      .and('should not be modified', sortedBin => {
+        expect(sortedBin.values()).toHaveLength(1);
+        expect(flatten(sortedBin)).toEqual([1, 2]);
+      })
+      .and('bin should be frozen', sortedBin => expect(Object.isFrozen(sortedBin.values()[0])).toBe(true))
+      .and('should support non-mutating array methods', sortedBin => {
+        const values = sortedBin.values()[0]?.values();
+
+        expect(values?.map(value => value * 10)).toEqual([10, 20]);
+        expect(values?.indexOf(2)).toBe(1);
+        expect(values?.slice()).toEqual([1, 2]);
+        expect([...(values ?? [])]).toEqual([1, 2]);
+      });
+  },
+  facility
+);
+
+scenario(
+  'compareFn throwing',
+  bdd => {
+    bdd
+      .given('a sorted bin which compareFn throws on 999', () => {
+        const sortedBin = new SortedBin<number>((x, y) => {
+          if (x === 999 || y === 999) {
+            throw new Error('Artificial');
+          }
+
+          return x - y;
+        });
+
+        sortedBin.add(1);
+        sortedBin.add(2);
+
+        return { key: sortedBin.key, sortedBin };
+      })
+      .when('999 is added', ({ sortedBin }) => catchError(() => sortedBin.add(999)))
+      .then('should throw', (_, outcome) => expect(outcome).toEqual(new Error('Artificial')))
+      .and('should not change the key', ({ key, sortedBin }) => expect(sortedBin.key).toBe(key))
+      .and('should not change the values', ({ sortedBin }) => expect(flatten(sortedBin)).toEqual([1, 2]));
+  },
+  facility
+);
+
+scenario(
+  'Constructor validation',
+  bdd => {
+    bdd
+      .given('nothing', () => ({}))
+      .when('constructed with invalid arguments', () => [
+        catchError(() => new SortedBin(undefined as unknown as () => number)),
+        catchError(() => new SortedBin(compareNumber, { maxQuorum: 0 })),
+        catchError(() => new SortedBin(compareNumber, { maxQuorum: 1.5 }))
+      ])
+      .then('should throw', (_, outcome) => {
+        expect(outcome[0]).toBeInstanceOf(TypeError);
+        expect(outcome[1]).toBeInstanceOf(RangeError);
+        expect(outcome[2]).toBeInstanceOf(RangeError);
+      })
+      .when('constructed with max quorum of 1', () => catchError(() => new SortedBin(compareNumber, { maxQuorum: 1 })))
+      .then('should not throw', (_, outcome) => expect(outcome).toBeUndefined());
+  },
+  facility
+);
+
+scenario(
+  'Randomized operations',
+  bdd => {
+    bdd
+      .given('a sorted bin with max quorum of 8', () => {
+        let seed = 1;
+        const random = (): number => (seed = (seed * 16807) % 2147483647) / 2147483647;
+
+        return {
+          random,
+          reference: [] as Item[],
+          sortedBin: new SortedBin<Item>(compareItem, { maxQuorum: 8 })
+        };
+      })
+      .when('values are randomly added and deleted', ({ random, reference, sortedBin }) => {
+        const keys = new Set<object>();
+        let numKeyUnchanged = 0;
+
+        for (let index = 0; index < 2_000; index++) {
+          const key = sortedBin.key;
+
+          if (reference.length && random() < 0.4) {
+            const [item] = reference.splice(Math.floor(random() * reference.length), 1) as [Item];
+
+            expect(sortedBin.delete(item)).toBe(true);
+          } else {
+            const item = { id: `${index}`, order: Math.floor(random() * 50) };
+
+            // Stable: inserts after all values compared equal.
+            const position = reference.findIndex(value => compareItem(item, value) < 0);
+
+            reference.splice(position === -1 ? reference.length : position, 0, item);
+            sortedBin.add(item);
+          }
+
+          sortedBin.key === key && numKeyUnchanged++;
+          keys.add(sortedBin.key);
+
+          expect(flatten(sortedBin)).toEqual(reference);
+
+          for (const bin of sortedBin.values()) {
+            expect(bin.values().length).toBeGreaterThan(0);
+            expect(bin.values().length).toBeLessThanOrEqual(8);
+          }
+        }
+
+        return { keys, numKeyUnchanged };
+      })
+      .then('should change key on every operation', (_, { keys, numKeyUnchanged }) => {
+        expect(numKeyUnchanged).toBe(0);
+        expect(keys.size).toBe(2_000);
+      });
+  },
+  facility
+);
