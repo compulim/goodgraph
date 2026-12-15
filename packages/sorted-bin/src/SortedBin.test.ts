@@ -2,7 +2,7 @@ import { scenario } from '@testduet/given-when-then';
 import { expect } from 'expect';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { getKey } from './getKey.ts';
-import { SortedBin } from './SortedBin.ts';
+import { SortedBin, type SortedBinInit, type SortedBinInitWithMapper } from './SortedBin.ts';
 
 const facility = { afterEach, beforeEach, describe, it };
 
@@ -343,7 +343,7 @@ scenario(
 
     bdd
       .given('a sorted bin with a throwing mapper', () => {
-        const sortedBin = new SortedBin<number>(compareNumber, {
+        const sortedBin = new SortedBin<number, number>(compareNumber, {
           mapper: () => {
             throw new Error('Artificial');
           }
@@ -359,9 +359,56 @@ scenario(
     bdd
       .given('a mapper which is not a function', () => 1)
       .when('a sorted bin is constructed', mapper =>
-        catchError(() => new SortedBin<number>(compareNumber, { mapper: mapper as unknown as () => number }))
+        catchError(
+          () =>
+            new SortedBin<number, number>(compareNumber, {
+              mapper
+            } as unknown as SortedBinInitWithMapper<number, number>)
+        )
       )
       .then('should throw TypeError', (_, error) => expect(error).toBeInstanceOf(TypeError));
+  },
+  facility
+);
+
+scenario(
+  'SortedBin typings',
+  bdd => {
+    bdd
+      .given('a non-generic init without mapper', (): SortedBinInit => ({ maxQuorum: 2 }))
+      .when('a sorted bin is constructed without mapper', init => new SortedBin<number>(compareNumber, init))
+      .then('should have values of the same type', (_, sortedBin) => {
+        const values: readonly (readonly number[])[] = sortedBin.values();
+
+        expect(values).toEqual([]);
+      });
+
+    bdd
+      .given(
+        'a mapper',
+        () =>
+          (item: Item): string =>
+            item.id
+      )
+      .when(
+        'a sorted bin is constructed with mapper without type arguments',
+        mapper => new SortedBin(compareItem, { mapper })
+      )
+      .then('should infer the mapped type', (_, sortedBin) => {
+        const values: readonly (readonly string[])[] = sortedBin.values();
+
+        expect(values).toEqual([]);
+      });
+
+    bdd
+      .given('nothing', () => {})
+      .when('a sorted bin is constructed with incorrect typings', () => [
+        // @ts-expect-error: mapper is required when the mapped type is specified.
+        new SortedBin<number, string>(compareNumber),
+        // @ts-expect-error: mapper is not allowed when the mapped type is not specified.
+        new SortedBin<number>(compareNumber, { mapper: (value: number) => value })
+      ])
+      .then('should construct', (_, sortedBins) => expect(sortedBins).toHaveLength(2));
   },
   facility
 );

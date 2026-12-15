@@ -5,8 +5,15 @@ A high performance sorted list for UI needs.
 ## API
 
 ```
+type SortedBinInit = { maxQuorum?: number };
+type SortedBinInitWithMapper<T, U> = SortedBinInit & { mapper: (value: T) => U };
+
 class SortedBin<T, U = T> {
-  constructor(compareFn: (x: T, y: T) => number, init?: { mapper?: (value: T) => U; maxQuorum?: number }) {}
+  // Without mapper, `values()` returns `T`.
+  constructor<T>(compareFn: (x: T, y: T) => number, init?: SortedBinInit): SortedBin<T>;
+
+  // With mapper, `values()` returns `U`. Mapper is required when `U` is specified.
+  constructor<T, U>(compareFn: (x: T, y: T) => number, init: SortedBinInitWithMapper<T, U>): SortedBin<T, U>;
 
   add(value: T): void; // Insertion sort.
   delete(value: T): boolean;

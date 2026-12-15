@@ -8,20 +8,22 @@ import createReadonlyArrayView from './createReadonlyArrayView.ts';
  */
 type Bin<T> = readonly T[];
 
-type SortedBinInit<T, U = T> = {
-  /**
-   * Maps the value into the value returned by `values()`. Defaults to identity.
-   *
-   * The mapper is called exactly once when the value is added. It is not called on `delete()` or `values()`.
-   */
-  readonly mapper?: ((value: T) => U) | undefined;
-
+type SortedBinInit = {
   /**
    * Maximum number of values in a bin, must be a positive integer. Defaults to 2,000.
    *
    * When a bin has more values than this number, it will be split into 2 bins of similar size.
    */
   readonly maxQuorum?: number | undefined;
+};
+
+type SortedBinInitWithMapper<T, U> = SortedBinInit & {
+  /**
+   * Maps the value into the value returned by `values()`.
+   *
+   * The mapper is called exactly once when the value is added. It is not called on `delete()` or `values()`.
+   */
+  readonly mapper: (value: T) => U;
 };
 
 type BinState<T, U> = {
@@ -53,13 +55,13 @@ function createBinState<T, U>(hasMapper: boolean): BinState<T, U> {
   return state;
 }
 
-class SortedBin<T, U = T> {
-  constructor(compareFn: (x: T, y: T) => number, init?: SortedBinInit<T, U> | undefined) {
+class SortedBinImpl<T, U = T> {
+  constructor(compareFn: (x: T, y: T) => number, init?: SortedBinInit | SortedBinInitWithMapper<T, U> | undefined) {
     if (typeof compareFn !== 'function') {
       throw new TypeError('"compareFn" must be a function');
     }
 
-    const mapper = init?.mapper;
+    const mapper = init && 'mapper' in init ? init.mapper : undefined;
 
     if (typeof mapper !== 'undefined' && typeof mapper !== 'function') {
       throw new TypeError('"mapper" must be a function');
@@ -220,6 +222,21 @@ class SortedBin<T, U = T> {
   }
 }
 
-Object.freeze(SortedBin.prototype);
+Object.freeze(SortedBinImpl.prototype);
 
-export { SortedBin, type Bin, type SortedBinInit };
+interface SortedBinConstructor {
+  /** Creates a sorted bin without mapper, `values()` returns the added values. */
+  new <T>(compareFn: (x: T, y: T) => number, init?: SortedBinInit | undefined): SortedBin<T>;
+
+  /** Creates a sorted bin with mapper, `values()` returns the mapped values. */
+  new <T, U>(compareFn: (x: T, y: T) => number, init: SortedBinInitWithMapper<T, U>): SortedBin<T, U>;
+
+  readonly prototype: SortedBin<unknown, unknown>;
+}
+
+// Constructor overloads cannot change class type parameters, the constructor interface is used to make sure a mapper
+// is required when `U` is specified.
+const SortedBin = SortedBinImpl as SortedBinConstructor;
+type SortedBin<T, U = T> = SortedBinImpl<T, U>;
+
+export { SortedBin, type Bin, type SortedBinConstructor, type SortedBinInit, type SortedBinInitWithMapper };
