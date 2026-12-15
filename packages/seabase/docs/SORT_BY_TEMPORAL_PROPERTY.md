@@ -21,10 +21,39 @@ The element in the list is probably looks like:
 }
 ```
 
-The `graph.getSortedPartIdentifiers()` is more-or-less return of the `SortedBin.values()`, which is a 2D array, but only contains the `@id`.
+The `graph.getSortedPartIdentifiers()` is more-or-less return of the `SortedBin.values()`, which is a 2D array, but only contains the `@id`. Use the mapper function in `sorted-bin` package.
 
 ```ts
-assert.deepEqual(graph.getSortedPartIdentifiers(), ['_:message-1', '_:message-2']);
+const sortedBin = new SortedBin<
+  {
+    readonly '@id': NodeIdentifier;
+    readonly temporalNumber: number;
+  },
+  NodeIdentifier
+>(
+  (x, y) => x.temporalNumber - y.temporalNumber,
+  {
+    mapper(value) {
+      return value['@id'];
+    }
+  }
+);
+
+sortedBin.add({
+  '@id': '_:message-1',
+  temporalNumber: 1796083200000 // 2026-12-01T00:00:00.000Z
+});
+
+sortedBin.add({
+  '@id': '_:message-2',
+  temporalNumber: 1796169600000 // 2026-12-02T00:00:00.000Z
+});
+```
+
+When returning result from `graph.getSortedPartIdentifiers()`, it should return `NodeIdentifier[][]` (sorted bin).
+
+```ts
+assert.deepEqual(graph.getSortedPartIdentifiers().flat(), ['_:message-1', '_:message-2']);
 ```
 
 ## Simple
