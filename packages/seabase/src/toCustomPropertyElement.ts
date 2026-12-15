@@ -10,7 +10,7 @@ import { nodeReferenceSchema, type NodeReference } from './schema/NodeReference.
  * Element must be `boolean`, `number` (except `NaN`), `string`, or a node reference (blank node), e.g.
  * `{ "@id": "_:person-1" }`. Node reference must not have any other properties and must not reference the node itself.
  *
- * Node reference is returned as-is, userland could still modify it, it should be copied by `toFrozenNodeReference()`
+ * Node reference is returned as-is, userland could still modify it, it should be copied by `toOwnedNodeReference()`
  * when `edit()` ends.
  *
  * @param atId "@id" of the node owning the custom property.
@@ -23,7 +23,7 @@ function toCustomPropertyElement(
   createError: () => Error
 ): CustomPropertyValue {
   if (typeof value === 'object' && value !== null) {
-    toFrozenNodeReference(atId, key, value, createError);
+    toOwnedNodeReference(atId, key, value, createError);
 
     return value as NodeReference;
   } else if (
@@ -44,7 +44,7 @@ function toCustomPropertyElement(
  * @param atId "@id" of the node owning the custom property.
  * @param createError Creates the error to throw when the value is not a node reference.
  */
-function toFrozenNodeReference(
+function toOwnedNodeReference(
   atId: NodeIdentifier,
   key: string,
   value: object,
@@ -64,4 +64,4 @@ function toFrozenNodeReference(
   return new OwnedNodeReference(result.output['@id']);
 }
 
-export { toCustomPropertyElement, toFrozenNodeReference };
+export { toCustomPropertyElement, toOwnedNodeReference };

@@ -610,7 +610,7 @@ class NodeImpl implements Node {
 
         if (customProperty) {
           customProperty.compact();
-          customProperty.freeze();
+          customProperty.ownNodeReference();
           // New arrays are not dirty yet, they must be checkpointed or restored with changes made by housekeeping.
           (this.#dirtyCustomPropertyArrays ??= new Set()).add(customProperty);
           customProperty.array.length === 0 && customProperties.delete(key);

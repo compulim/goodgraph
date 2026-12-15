@@ -3,12 +3,12 @@ import { forEachArrayElement, toIndex } from './forEachArrayElement.ts';
 import { OwnedNodeReference } from './OwnedNodeReference.ts';
 import { type NodeIdentifier } from './schema/NodeIdentifier.ts';
 import { type NodeReference } from './schema/NodeReference.ts';
-import { toCustomPropertyElement, toFrozenNodeReference } from './toCustomPropertyElement.ts';
+import { toCustomPropertyElement, toOwnedNodeReference } from './toCustomPropertyElement.ts';
 
 type CustomPropertyValue = boolean | number | string | NodeReference;
 
 type CustomPropertyArray = {
-  /** Internal undoable array, writes are not validated, node references could be unfrozen until `freeze()`. */
+  /** Internal undoable array, writes are not validated, node references could be unfrozen until `ownNodeReference()`. */
   readonly array: UndoableArray<CustomPropertyValue>;
   /** Saves all changes made to the array. */
   readonly checkpoint: () => void;
@@ -20,7 +20,7 @@ type CustomPropertyArray = {
    * Validates node references again and replaces unfrozen ones by frozen copies, writes go through the internal undoable
    * array. Throws if any node reference became invalid after written.
    */
-  readonly freeze: () => void;
+  readonly ownNodeReference: () => void;
   /** Discards all changes made to the array. */
   readonly restore: () => void;
 };
@@ -32,8 +32,8 @@ type CustomPropertyArrayState = {
   readonly key: string;
   /** Set when a write may have added holes or `undefined`, only flagged arrays are scanned by `compact()`. */
   mayHaveHoles: boolean;
-  /** Set when a write may have added node references not yet owned (copied), only flagged arrays are scanned by `freeze()`. */
-  mayHaveUnowned: boolean;
+  /** Set when a write may have added node references not yet owned (copied), only flagged arrays are scanned by `ownNodeReference()`. */
+  mayHaveUnownedNodeReference: boolean;
   readonly onWrite: () => void;
 };
 
@@ -52,7 +52,7 @@ function createElementError(key: string): TypeError {
 
 /**
  * Validates the element and returns the element to be written, node reference is written as-is and copied by
- * `freeze()` when `edit()` ends, until then, the node reference is live and could be shared.
+ * `ownNodeReference()` when `edit()` ends, until then, the node reference is live and could be shared.
  *
  * `undefined` is allowed and returned as-is, it may become a hole and should flag the array.
  */
@@ -64,8 +64,8 @@ function toElement(state: CustomPropertyArrayState, value: unknown): CustomPrope
   const { atId, key } = state;
   const element = toCustomPropertyElement(atId, key, value, () => createElementError(key));
 
-  // Set even if the write is rejected later, `freeze()` will scan an extra array at most.
-  isUnownedNodeReference(element) && (state.mayHaveUnowned = true);
+  // Set even if the write is rejected later, `ownNodeReference()` will scan an extra array at most.
+  isUnownedNodeReference(element) && (state.mayHaveUnownedNodeReference = true);
 
   return element;
 }
@@ -146,7 +146,7 @@ const MUTATORS: ReadonlyMap<PropertyKey, Mutator> = new Map([
  *
  * - elements must be `boolean`, `number` (except `NaN`), `string`, or node reference (blank node), e.g.
  *   `{ "@id": "_:person-1" }`, node reference must not reference the node itself
- * - node references are written as-is, they are live and could be shared until `edit()` ends, then `freeze()` validates
+ * - node references are written as-is, they are live and could be shared until `edit()` ends, then `ownNodeReference()` validates
  *   them again and replaces them by frozen copies
  * - frozen node references cannot be modified, they should be replaced instead, e.g. `array[0] = { "@id": "_:x" }`
  * - mutating methods (e.g. `push()`, `splice()`) validate all new elements before modifying the array
@@ -168,7 +168,7 @@ function createCustomPropertyArray(
     atId,
     key,
     mayHaveHoles: false,
-    mayHaveUnowned: values.some(isUnownedNodeReference),
+    mayHaveUnownedNodeReference: values.some(isUnownedNodeReference),
     onWrite
   };
 
@@ -273,16 +273,16 @@ function createCustomPropertyArray(
     nextIndex === array.length || (array.length = nextIndex);
   };
 
-  const freeze = (): void => {
-    if (!state.mayHaveUnowned) {
+  const ownNodeReference = (): void => {
+    if (!state.mayHaveUnownedNodeReference) {
       return;
     }
 
-    state.mayHaveUnowned = false;
+    state.mayHaveUnownedNodeReference = false;
 
     forEachArrayElement(array, (value, index) => {
       if (isUnownedNodeReference(value)) {
-        array[index] = toFrozenNodeReference(atId, key, value as object, () => createElementError(key));
+        array[index] = toOwnedNodeReference(atId, key, value as object, () => createElementError(key));
       }
     });
   };
@@ -295,10 +295,10 @@ function createCustomPropertyArray(
     array[UndoableSymbol.restore]();
     // Arrays are compacted and frozen when checkpointed.
     state.mayHaveHoles = false;
-    state.mayHaveUnowned = false;
+    state.mayHaveUnownedNodeReference = false;
   };
 
-  return { array, checkpoint, compact, exposed, freeze, restore };
+  return { array, checkpoint, compact, exposed, ownNodeReference, restore };
 }
 
 export { createCustomPropertyArray, type CustomPropertyArray, type CustomPropertyValue };
