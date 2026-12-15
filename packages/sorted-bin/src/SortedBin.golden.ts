@@ -1,6 +1,6 @@
 import { scenario } from '@testduet/given-when-then';
 import assert from 'node:assert';
-import { afterEach, beforeEach, describe, it } from 'node:test';
+import * as NodeTest from 'node:test';
 import { getKey } from './getKey.ts';
 import { SortedBin } from './SortedBin.ts';
 
@@ -143,5 +143,56 @@ scenario(
       .then('should return true', (_, outcome) => assert.deepEqual(outcome, [true, true, true, true, true]))
       .and('should remove the empty bin', sortedBin => assert.deepEqual(toArrays(sortedBin), [[0, 1, 2, 3, 4]]));
   },
-  { afterEach, beforeEach, describe, it }
+  NodeTest
+);
+
+scenario(
+  'mapper feature',
+  bdd => {
+    type Entry = { value: number };
+    type Mapped = number;
+
+    // Mapper is optional, it maps the entry into mapped value which will be retrieved via values().
+    // Mapper is called once when the value is added to the sorted bin.
+    // Mapper should not be called during delete() and must not be called during values().
+
+    bdd
+      .given('a sorted bin with a mapper', () => {
+        const mapper = NodeTest.mock.fn((entry: Entry): Mapped => entry.value);
+        const sortedBin = new SortedBin<Entry, Mapped>((x, y) => x.value - y.value, {
+          mapper: mapper as (entry: Entry) => Mapped
+        });
+
+        // Delete requires the original object (Object.is equal).
+        const entryToBeRemoved = { value: 3 };
+
+        return { entryToBeRemoved, mapper, sortedBin };
+      })
+      .when('prepopulated', precondition => {
+        precondition.sortedBin.add({ value: 5 });
+        precondition.sortedBin.add({ value: 1 });
+        precondition.sortedBin.add({ value: 4 });
+        precondition.sortedBin.add({ value: 2 });
+        precondition.sortedBin.add(precondition.entryToBeRemoved);
+
+        return precondition;
+      })
+      .then('should have called mapper once for each element', precondition =>
+        assert.equal(precondition.mapper.mock.callCount(), 5)
+      )
+      .and('should return', (_, outcome) => assert.deepEqual(outcome, [1, 2, 3, 4, 5]))
+      .when('an entry is deleted', precondition => {
+        precondition.mapper.mock.resetCalls();
+
+        const isDeleted = precondition.sortedBin.delete(precondition.entryToBeRemoved);
+
+        return { isDeleted, values: precondition.sortedBin.values() };
+      })
+      .then('should have deleted the entry', (_, outcome) => assert.equal(outcome.isDeleted, true))
+      .and('should return without the deleted entry', (_, outcome) => assert.deepEqual(outcome.values, [1, 2, 4, 5]))
+      .and('should not call mapper for deletion and values()', precondition =>
+        assert.equal(precondition.mapper.mock.callCount(), 0)
+      )
+  },
+  NodeTest
 );
