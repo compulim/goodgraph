@@ -113,7 +113,7 @@ After rebalance.
 ]
 ```
 
-#### Equality check
+### Equality check
 
 We love frozen object and immutability due to their easiness to do contentful equality check. However, cloning an array for editing is expensive. We are doing something similar but artificially.
 
