@@ -180,7 +180,7 @@ scenario(
       .then('should have called mapper once for each element', precondition =>
         assert.equal(precondition.mapper.mock.callCount(), 5)
       )
-      .and('should return', (_, outcome) => assert.deepEqual(outcome, [1, 2, 3, 4, 5]))
+      .and('should return', (_, outcome) => assert.deepEqual(outcome.sortedBin.values().flat(), [1, 2, 3, 4, 5]))
       .when('an entry is deleted', precondition => {
         precondition.mapper.mock.resetCalls();
 
@@ -189,10 +189,12 @@ scenario(
         return { isDeleted, values: precondition.sortedBin.values() };
       })
       .then('should have deleted the entry', (_, outcome) => assert.equal(outcome.isDeleted, true))
-      .and('should return without the deleted entry', (_, outcome) => assert.deepEqual(outcome.values, [1, 2, 4, 5]))
+      .and('should return without the deleted entry', (_, outcome) =>
+        assert.deepEqual(outcome.values.flat(), [1, 2, 4, 5])
+      )
       .and('should not call mapper for deletion and values()', precondition =>
         assert.equal(precondition.mapper.mock.callCount(), 0)
-      )
+      );
   },
   NodeTest
 );

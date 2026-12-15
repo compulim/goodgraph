@@ -2,7 +2,7 @@ import { scenario } from '@testduet/given-when-then';
 import { expect } from 'expect';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { getKey } from './getKey.ts';
-import { SortedBin } from './SortedBin.ts';
+import { SortedBin, type SortedBinInit } from './SortedBin.ts';
 
 const facility = { afterEach, beforeEach, describe, it };
 
@@ -303,6 +303,127 @@ scenario(
       .and('should change key whenever any bin is changed', (_, { numBinChangedWithoutKeyChange }) =>
         expect(numBinChangedWithoutKeyChange).toBe(0)
       );
+  },
+  facility
+);
+
+scenario(
+  'SortedBin with mapper',
+  bdd => {
+    bdd
+      .given('a sorted bin with a mapper and max quorum of 2', () => {
+        const items: Item[] = [
+          { id: 'a', order: 1 },
+          { id: 'b', order: 2 },
+          { id: 'c', order: 3 },
+          { id: 'd', order: 2 }
+        ];
+
+        return {
+          items,
+          sortedBin: new SortedBin<Item, string>(compareItem, { mapper: ({ id }) => id, maxQuorum: 2 })
+        };
+      })
+      .when('items are added', ({ items, sortedBin }) => {
+        for (const item of items) {
+          sortedBin.add(item);
+        }
+      })
+      .then('should split bins with mapped values', ({ sortedBin }) =>
+        expect(sortedBin.values()).toEqual([
+          ['a', 'b'],
+          ['d', 'c']
+        ])
+      )
+      .when('an item is deleted', ({ items, sortedBin }) => sortedBin.delete(items[1] as Item))
+      .then('should return true', (_, outcome) => expect(outcome).toBe(true))
+      .and('should delete the mapped value', ({ sortedBin }) => expect(sortedBin.values()).toEqual([['a'], ['d', 'c']]))
+      .when('a mapped value is deleted', ({ sortedBin }) => (sortedBin as unknown as SortedBin<unknown>).delete('a'))
+      .then('should return false', (_, outcome) => expect(outcome).toBe(false));
+
+    bdd
+      .given('a sorted bin with a throwing mapper', () => {
+        const sortedBin = new SortedBin<number, number>(compareNumber, {
+          mapper: () => {
+            throw new Error('Artificial');
+          }
+        });
+
+        return { key: sortedBin.key, sortedBin };
+      })
+      .when('a value is added', ({ sortedBin }) => catchError(() => sortedBin.add(1)))
+      .then('should throw', (_, error) => expect(error).toEqual(new Error('Artificial')))
+      .and('should not add the value', ({ sortedBin }) => expect(sortedBin.values()).toEqual([]))
+      .and('should not change the key', ({ key, sortedBin }) => expect(sortedBin.key).toBe(key));
+
+    bdd
+      .given('a mapper which is not a function', () => 1)
+      .when('a sorted bin is constructed', mapper =>
+        catchError(
+          () =>
+            new SortedBin<number, number>(compareNumber, {
+              mapper
+            } as unknown as SortedBinInit & { mapper: (value: number) => number })
+        )
+      )
+      .then('should throw TypeError', (_, error) => expect(error).toBeInstanceOf(TypeError));
+  },
+  facility
+);
+
+scenario(
+  'SortedBin typings',
+  bdd => {
+    bdd
+      .given('a non-generic init without mapper', (): SortedBinInit => ({ maxQuorum: 2 }))
+      .when('a sorted bin is constructed without mapper', init => new SortedBin<number>(compareNumber, init))
+      .then('should have values of the same type', (_, sortedBin) => {
+        const values: readonly (readonly number[])[] = sortedBin.values();
+
+        expect(values).toEqual([]);
+      });
+
+    bdd
+      .given(
+        'a mapper',
+        () =>
+          (item: Item): string =>
+            item.id
+      )
+      .when(
+        'a sorted bin is constructed with mapper without type arguments',
+        mapper => new SortedBin(compareItem, { mapper })
+      )
+      .then('should infer the mapped type', (_, sortedBin) => {
+        const values: readonly (readonly string[])[] = sortedBin.values();
+
+        expect(values).toEqual([]);
+      });
+
+    bdd
+      .given('an init with mapper in a variable', () => ({ maxQuorum: 2, mapper: (item: Item): string => item.id }))
+      .when('a sorted bin is constructed with the variable', init => {
+        const sortedBin = new SortedBin(compareItem, init);
+
+        sortedBin.add({ id: 'a', order: 1 });
+
+        return sortedBin;
+      })
+      .then('should infer the mapped type', (_, sortedBin) => {
+        const values: readonly (readonly string[])[] = sortedBin.values();
+
+        expect(values).toEqual([['a']]);
+      });
+
+    bdd
+      .given('nothing', () => {})
+      .when('a sorted bin is constructed with incorrect typings', () => [
+        // @ts-expect-error: mapper is required when the mapped type is specified.
+        new SortedBin<number, string>(compareNumber),
+        // @ts-expect-error: mapper is not allowed when the mapped type is not specified.
+        new SortedBin<number>(compareNumber, { mapper: (value: number) => value })
+      ])
+      .then('should construct', (_, sortedBins) => expect(sortedBins).toHaveLength(2));
   },
   facility
 );

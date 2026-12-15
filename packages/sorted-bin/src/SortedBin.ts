@@ -17,10 +17,13 @@ type SortedBinInit = {
   readonly maxQuorum?: number | undefined;
 };
 
-type BinState<T> = {
+type BinState<T, U> = {
+  /** Values in sorted order. */
   readonly array: T[];
   key: object;
-  readonly view: Bin<T>;
+  /** Mapped values, in the same order as `array`. Same instance as `array` if there is no mapper. */
+  readonly mappedArray: U[];
+  readonly view: Bin<U>;
 };
 
 const DEFAULT_MAX_QUORUM = 2_000;
@@ -29,22 +32,42 @@ function createKey(): object {
   return Object.freeze({});
 }
 
-function createBinState<T>(): BinState<T> {
+function createBinState<T, U>(hasMapper: boolean): BinState<T, U> {
   const array: T[] = [];
+  const mappedArray: U[] = hasMapper ? [] : (array as unknown[] as U[]);
 
-  const state: BinState<T> = {
+  const state: BinState<T, U> = {
     array,
     key: createKey(),
-    view: createReadonlyArrayView(array, () => state.key)
+    mappedArray,
+    view: createReadonlyArrayView(mappedArray, () => state.key)
   };
 
   return state;
 }
 
-class SortedBin<T> {
-  constructor(compareFn: (x: T, y: T) => number, init?: SortedBinInit | undefined) {
+class SortedBinImpl<T, U = T> {
+  constructor(
+    compareFn: (x: T, y: T) => number,
+    init?:
+      | (SortedBinInit & {
+          /**
+           * Maps the value into the value returned by `values()`.
+           *
+           * The mapper is called exactly once when the value is added. It is not called on `delete()` or `values()`.
+           */
+          readonly mapper?: ((value: T) => U) | undefined;
+        })
+      | undefined
+  ) {
     if (typeof compareFn !== 'function') {
       throw new TypeError('"compareFn" must be a function');
+    }
+
+    const mapper = init?.mapper;
+
+    if (typeof mapper !== 'undefined' && typeof mapper !== 'function') {
+      throw new TypeError('"mapper" must be a function');
     }
 
     const maxQuorum = init?.maxQuorum ?? DEFAULT_MAX_QUORUM;
@@ -54,16 +77,18 @@ class SortedBin<T> {
     }
 
     this.#compareFn = compareFn;
+    this.#mapper = mapper;
     this.#maxQuorum = maxQuorum;
     this.#binsView = createReadonlyArrayView(this.#bins, () => this.#key);
   }
 
   /** Bins exposed to userland, must be kept in sync with `#binStates`. */
-  readonly #bins: Bin<T>[] = [];
-  readonly #binStates: BinState<T>[] = [];
-  readonly #binsView: readonly Bin<T>[];
+  readonly #bins: Bin<U>[] = [];
+  readonly #binStates: BinState<T, U>[] = [];
+  readonly #binsView: readonly Bin<U>[];
   readonly #compareFn: (x: T, y: T) => number;
   #key: object = createKey();
+  readonly #mapper: ((value: T) => U) | undefined;
   readonly #maxQuorum: number;
 
   /**
@@ -78,11 +103,15 @@ class SortedBin<T> {
   /** Adds the value to its sorted position. Values which compare equal are kept in the order they were added. */
   add(value: T): void {
     const binStates = this.#binStates;
+    const mapper = this.#mapper;
+    // Calls the mapper first, so the sorted bin is not modified if the mapper throws.
+    const mappedValue = mapper ? mapper(value) : (value as unknown as U);
 
     if (!binStates.length) {
-      const binState = createBinState<T>();
+      const binState = createBinState<T, U>(!!mapper);
 
       binState.array.push(value);
+      mapper && binState.mappedArray.push(mappedValue);
       binStates.push(binState);
       this.#bins.push(binState.view);
       this.#rotateKey(binState);
@@ -96,11 +125,12 @@ class SortedBin<T> {
       binStates.length - 1
     );
 
-    const binState = binStates[binIndex] as BinState<T>;
+    const binState = binStates[binIndex] as BinState<T, U>;
     const { array } = binState;
     const index = binarySearch(array.length, index => this.#compareFn(value, array[index] as T) < 0);
 
     array.splice(index, 0, value);
+    mapper && binState.mappedArray.splice(index, 0, mappedValue);
 
     array.length > this.#maxQuorum && this.#split(binIndex);
 
@@ -122,8 +152,8 @@ class SortedBin<T> {
       binIndex < binStates.length;
       binIndex++
     ) {
-      const binState = binStates[binIndex] as BinState<T>;
-      const { array } = binState;
+      const binState = binStates[binIndex] as BinState<T, U>;
+      const { array, mappedArray } = binState;
 
       for (
         let index = binarySearch(array.length, index => compareFn(value, array[index] as T) <= 0);
@@ -134,6 +164,7 @@ class SortedBin<T> {
 
         if (Object.is(current, value)) {
           array.splice(index, 1);
+          mappedArray !== (array as unknown[]) && mappedArray.splice(index, 1);
 
           if (!array.length) {
             binStates.splice(binIndex, 1);
@@ -157,29 +188,36 @@ class SortedBin<T> {
    *
    * Use `getKey()` on the returned array or any of its bins to retrieve the object for checking version.
    */
-  values(): readonly Bin<T>[] {
+  values(): readonly Bin<U>[] {
     return this.#binsView;
   }
 
   #compareLast(value: T, binIndex: number): number {
-    const { array } = this.#binStates[binIndex] as BinState<T>;
+    const { array } = this.#binStates[binIndex] as BinState<T, U>;
 
     return this.#compareFn(value, array[array.length - 1] as T);
   }
 
   /** Rotates the key of the changed bin, and the key of its parent, i.e. this sorted bin. */
-  #rotateKey(binState: BinState<T>): void {
+  #rotateKey(binState: BinState<T, U>): void {
     binState.key = createKey();
     this.#key = createKey();
   }
 
   /** Splits the overflowing bin into 2 bins of similar size, the first bin takes the extra value if any. */
   #split(binIndex: number): void {
-    const binState = this.#binStates[binIndex] as BinState<T>;
-    const nextBinState = createBinState<T>();
+    const binState = this.#binStates[binIndex] as BinState<T, U>;
+    const nextBinState = createBinState<T, U>(!!this.#mapper);
+    const start = Math.ceil(binState.array.length / 2);
 
-    for (const value of binState.array.splice(Math.ceil(binState.array.length / 2))) {
+    for (const value of binState.array.splice(start)) {
       nextBinState.array.push(value);
+    }
+
+    if (this.#mapper) {
+      for (const mappedValue of binState.mappedArray.splice(start)) {
+        nextBinState.mappedArray.push(mappedValue);
+      }
     }
 
     this.#binStates.splice(binIndex + 1, 0, nextBinState);
@@ -187,6 +225,25 @@ class SortedBin<T> {
   }
 }
 
-Object.freeze(SortedBin.prototype);
+Object.freeze(SortedBinImpl.prototype);
 
-export { SortedBin, type Bin, type SortedBinInit };
+// Constructor overloads cannot change class type parameters, the constructor type is used to make sure a mapper is
+// required when `U` is specified. It is an inline type literal so it can be named in declaration files of consumers.
+const SortedBin: {
+  /** Creates a sorted bin without mapper, `values()` returns the added values. */
+  new <T>(
+    compareFn: (x: T, y: T) => number,
+    init?: (SortedBinInit & { readonly mapper?: undefined }) | undefined
+  ): SortedBin<T>;
+
+  /** Creates a sorted bin with mapper, `values()` returns the mapped values. */
+  new <T, U>(
+    compareFn: (x: T, y: T) => number,
+    init: SortedBinInit & { readonly mapper: (value: T) => U }
+  ): SortedBin<T, U>;
+
+  readonly prototype: SortedBin<unknown, unknown>;
+} = SortedBinImpl;
+type SortedBin<T, U = T> = SortedBinImpl<T, U>;
+
+export { SortedBin, type SortedBinInit };

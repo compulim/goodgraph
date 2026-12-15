@@ -5,15 +5,21 @@ A high performance sorted list for UI needs.
 ## API
 
 ```
-class SortedBin<T> {
-  constructor(compareFn: (x: T, y: T) => number) {}
+type SortedBinInit = { maxQuorum?: number };
+
+class SortedBin<T, U = T> {
+  // Without mapper, `values()` returns `T`.
+  constructor<T>(compareFn: (x: T, y: T) => number, init?: SortedBinInit): SortedBin<T>;
+
+  // With mapper, `values()` returns `U`. Mapper is required when `U` is specified.
+  constructor<T, U>(compareFn: (x: T, y: T) => number, init: SortedBinInit & { mapper: (value: T) => U }): SortedBin<T, U>;
 
   add(value: T): void; // Insertion sort.
   delete(value: T): boolean;
 
   get key(): object; // Object for checking version (more or less equality check).
 
-  values(): readonly (readonly T[])[]; // Bins, each bin is an array of values.
+  values(): readonly (readonly U[])[]; // Bins, each bin is an array of mapped values.
 }
 
 function getKey(array: readonly unknown[]): object; // Object for checking version of bins or a bin.
@@ -24,6 +30,12 @@ function getKey(array: readonly unknown[]): object; // Object for checking versi
 When `sortedBin.add(value)` is called, the object is immediately added to the internal sorted list. Sort is done on `add()`. It should do binary search to quickly find right place to add.
 
 Same as `add()`, when an element is removed by `remove()`, it is removed from the list immediately.
+
+### Mapper
+
+The optional `mapper` maps the added value into the value returned by `values()`, e.g. sort by `{ "@id", temporalNumber }` but only expose `@id`.
+
+The mapper is called exactly once when the value is added. It is not called on `delete()` nor `values()`. Mapped values are stored alongside the values. `delete()` takes the original value, not the mapped value.
 
 ### Getting the sorted values
 

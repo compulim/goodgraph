@@ -22,9 +22,23 @@ getKey(bins); // A new object is returned after any value is added or deleted, s
 sortedBin.key; // A new object is returned after any value is added or deleted.
 ```
 
+### Mapper
+
+```ts
+type Entry = { id: string; order: number };
+
+const sortedBin = new SortedBin<Entry, string>((x, y) => x.order - y.order, { mapper: ({ id }) => id });
+const entry = { id: 'a', order: 1 };
+
+sortedBin.add(entry); // Mapper is called once here.
+sortedBin.values().flat(); // ['a']
+sortedBin.delete(entry); // Requires the original value, mapper is not called.
+```
+
 ## Notes
 
 - `maxQuorum` defaults to 2,000
+- `mapper` is optional, it is called once on `add()`, never on `delete()` or `values()`; it is required when the mapped type `U` is specified, i.e. `new SortedBin<T, U>()`
 - When a bin has more than `maxQuorum` values, it is split into 2 bins of similar size locally, other bins are not touched
 - Values compared equal are kept in the order they were added
 - `delete()` uses `Object.is()` and only searches values compared equal to the value, do not mutate the sort key of an added value; delete it, mutate, then add it back
