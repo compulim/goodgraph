@@ -290,6 +290,107 @@ const scenarios: readonly Scenario[] = [
       }
   },
   {
+    name: 'Replace node reference with a new array',
+    setup: ({ controller, graph }) => {
+      let value = 0;
+
+      return () =>
+        controller.edit(() => {
+          getNode(graph, '_:c-2')['about'] = [{ '@id': childId(value++ % 2) }];
+        });
+    }
+  },
+  {
+    name: 'Replace node reference in-place',
+    setup: ({ controller, graph }) => {
+      let value = 0;
+
+      controller.edit(() => {
+        getNode(graph, '_:c-2')['about'] = [{ '@id': childId(0) }];
+      });
+
+      return () =>
+        controller.edit(() => {
+          (getNode(graph, '_:c-2')['about'] as unknown[])[0] = { '@id': childId(++value % 2) };
+        });
+    }
+  },
+  {
+    name: 'Push and pop node reference in-place',
+    setup: ({ controller, graph }) => {
+      // Keep an element, empty array is removed when edit() ends.
+      controller.edit(() => {
+        getNode(graph, '_:c-2')['about'] = [{ '@id': childId(0) }];
+      });
+
+      return () => {
+        controller.edit(() => {
+          (getNode(graph, '_:c-2')['about'] as unknown[]).push({ '@id': childId(1) });
+        });
+        controller.edit(() => {
+          (getNode(graph, '_:c-2')['about'] as unknown[]).pop();
+        });
+      };
+    }
+  },
+  {
+    name: 'Share a node reference across 2 nodes in a single edit',
+    setup: ({ controller, graph }) => {
+      let value = 0;
+
+      return () =>
+        controller.edit(() => {
+          const reference = { '@id': childId(value++ % 2) };
+
+          getNode(graph, '_:c-1')['about'] = [reference];
+          getNode(graph, '_:c-2')['about'] = [reference];
+        });
+    }
+  },
+  {
+    // Expected O(n): untouched node references are not copied again, but all node references of a modified node are
+    // scanned to update the reference index.
+    name: 'Update a node holding N node references without touching them (expected O(n))',
+    setup: ({ controller, graph }) => {
+      let value = 0;
+
+      controller.edit(() => {
+        getNode(graph, '_:c-2')['about'] = Array.from(graph.queryByIdentifier('_:c-1')!.hasPart!, atId => ({
+          '@id': atId
+        }));
+      });
+
+      return () =>
+        controller.edit(() => {
+          getNode(graph, '_:c-2')['value'] = [value++];
+        });
+    }
+  },
+  {
+    // Expected O(n): every node reference must be validated and copied.
+    name: 'Write N node references (expected O(n))',
+    setup:
+      ({ controller, graph }) =>
+      () =>
+        controller.edit(() => {
+          getNode(graph, '_:c-2')['about'] = Array.from(graph.queryByIdentifier('_:c-1')!.hasPart!, atId => ({
+            '@id': atId
+          }));
+        })
+  },
+  {
+    name: 'Reference a non-existent node and roll back',
+    setup:
+      ({ controller, graph }) =>
+      () => {
+        try {
+          controller.edit(() => {
+            getNode(graph, '_:c-2')['about'] = [{ '@id': '_:m-404' }];
+          });
+        } catch {}
+      }
+  },
+  {
     // Nodes are kept in an undoable unordered map, restoring a deleted node does not rebuild the map.
     name: 'Delete a child and roll back',
     setup:
