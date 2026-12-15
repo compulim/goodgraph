@@ -10,7 +10,7 @@ Golden stories below. Add all my golden stories to `Graph.nodeReference.golden.t
 
 ```ts
 graph.edit(({ insertNode }) => {
-  const person = insertNode('_:person-1')
+  const person = insertNode('_:person-1');
 
   person['@type'] = new Set(['Person']);
 
@@ -29,7 +29,7 @@ assert.deepEqual(graph.queryByIdentifier('_:message-1')!.sender, [{ '@id': '_:pe
 
 ```ts
 graph.edit(({ insertNode }) => {
-  const person = insertNode('_:person-1')
+  const person = insertNode('_:person-1');
 
   person['@type'] = new Set(['Person']);
   person.subjectOf = [{ '@id': '_:message-1' }]; // Will check existence of _:message-1 on edit() end.
