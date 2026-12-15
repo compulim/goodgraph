@@ -470,6 +470,53 @@ scenario(
       )
       .then('should return children node identifier in reversed order', (_, outcome) =>
         assert.deepEqual(outcome.flat(), ['_:message-2', '_:message-1'])
+      )
+      .when(
+        'a child with same "temporal" is added and "temporal" of the first child is modified',
+        ({ controller, graph }) => {
+          const descending = graph.getSortedPartIdentifiers('_:conversation', { ascending: false, by: 'temporal' });
+
+          controller.edit(({ insertNode }) => {
+            const message3 = insertNode('_:message-3');
+
+            message3['@type'] = new Set(['Message']);
+            message3.temporal = new Date('2026-12-02T00:00:00.000Z').toISOString();
+            message3.isPartOf = new Set(['_:conversation']);
+
+            graph.queryByIdentifier('_:message-1')!.temporal = new Date('2026-12-03T00:00:00.000Z').toISOString();
+          });
+
+          return {
+            ascending: graph.getSortedPartIdentifiers('_:conversation').flat(),
+            descending,
+            descendingAfterEdit: graph.getSortedPartIdentifiers('_:conversation', { ascending: false, by: 'temporal' })
+          };
+        }
+      )
+      .then('should return children in ascending order', (_, { ascending }) =>
+        assert.deepEqual(ascending, ['_:message-2', '_:message-3', '_:message-1'])
+      )
+      .and('should return children in exact reverse of ascending order', (_, { descendingAfterEdit }) =>
+        assert.deepEqual(descendingAfterEdit.flat(), ['_:message-1', '_:message-3', '_:message-2'])
+      )
+      .and('should return a live view', (_, { descending, descendingAfterEdit }) =>
+        assert.equal(descending, descendingAfterEdit)
+      )
+      .when('"temporal" of the first child is modified inside a failing edit()', ({ controller, graph }) => {
+        try {
+          controller.edit(() => {
+            graph.queryByIdentifier('_:message-1')!.temporal = new Date('2026-12-01T00:00:00.000Z').toISOString();
+
+            throw new Error('Artificial');
+          });
+        } catch {
+          // Intentionally ignored.
+        }
+
+        return graph.getSortedPartIdentifiers('_:conversation', { ascending: false, by: 'temporal' });
+      })
+      .then('should return the original descending order', (_, outcome) =>
+        assert.deepEqual(outcome.flat(), ['_:message-1', '_:message-3', '_:message-2'])
       );
   },
   NodeTest

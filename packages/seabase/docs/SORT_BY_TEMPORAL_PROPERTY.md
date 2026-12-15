@@ -26,6 +26,8 @@ Changes made to the internal lists during `edit()` are journaled. If `edit()` fa
 
 The `graph.getSortedPartIdentifiers()` is more-or-less return of the `SortedBin.values()`, which is a 2D array, but only contains the `@id`. Use the mapper function in `sorted-bin` package.
 
+To make descending order CPU cheap, every (parent) node keeps a second sorted list in descending order (exact reverse of the ascending list, including children with same `temporal`), at the cost of 2x memory. Both lists are updated together. `graph.getSortedPartIdentifiers()` returns `SortedBin.values()` of the list matching `ascending`, so both orders are live, read-only views.
+
 ```ts
 const sortedBin = new SortedBin<
   {

@@ -68,9 +68,14 @@ type SortedPart = {
   readonly temporalNumber: number;
 };
 
-/** Children of a node ("hasPart"), sorted by their "temporal" property. */
+/**
+ * Children of a node ("hasPart"), sorted by their "temporal" property.
+ *
+ * Both ascending and descending lists are kept, so both orders are live views and CPU cheap, at the cost of 2x memory.
+ */
 type SortedParts = {
-  readonly bin: SortedBin<SortedPart, NodeIdentifier>;
+  readonly ascending: SortedBin<SortedPart, NodeIdentifier>;
+  readonly descending: SortedBin<SortedPart, NodeIdentifier>;
   /** Maps "@id" of the child to the element in the sorted list, so it can be deleted. */
   readonly parts: Map<NodeIdentifier, SortedPart>;
 };
@@ -637,8 +642,8 @@ class Graph extends EventTarget {
    * - Children with same "temporal" are ordered by the time they became a child or their "temporal" was last changed
    * - Inside `edit()`, changes made so far are visible (dirty read)
    *
-   * In ascending order, the result is a live, read-only view, it reflects subsequent changes, use `getKey()` of
-   * `@compulim/sorted-bin` to check if it is changed. In descending order, the result is a frozen snapshot.
+   * The result is a live, read-only view, it reflects subsequent changes, use `getKey()` of `@compulim/sorted-bin` to
+   * check if it is changed.
    *
    * @param identifier "@id" or "identifier" of the parent node
    * @param init `by` must be `"temporal"`, `ascending` defaults to `true`
@@ -651,13 +656,9 @@ class Graph extends EventTarget {
     identifier = parse(nodeIdentifierSchema, identifier);
 
     const { ascending } = parse(getSortedPartsInitSchema, init ?? DEFAULT_GET_SORTED_PARTS_INIT);
-    const bins = this.#queryEntryByIdentifier(identifier)?.sortedParts?.bin.values();
+    const sortedParts = this.#queryEntryByIdentifier(identifier)?.sortedParts;
 
-    if (!bins?.length) {
-      return EMPTY_ARRAY;
-    }
-
-    return ascending ? bins : Object.freeze(bins.map(bin => Object.freeze([...bin].reverse())).reverse());
+    return sortedParts ? (ascending ? sortedParts.ascending : sortedParts.descending).values() : EMPTY_ARRAY;
   }
 }
 
@@ -691,8 +692,13 @@ type GetSortedPartsInit = InferInput<typeof getSortedPartsInitSchema>;
 
 const DEFAULT_GET_SORTED_PARTS_INIT: GetSortedPartsInit = Object.freeze({ by: 'temporal' });
 
-function compareSortedPart(x: SortedPart, y: SortedPart): number {
+function compareSortedPartAscending(x: SortedPart, y: SortedPart): number {
   return x.temporalNumber - y.temporalNumber || x.sequence - y.sequence;
+}
+
+/** Exact reverse of ascending order, including children with same "temporal". */
+function compareSortedPartDescending(x: SortedPart, y: SortedPart): number {
+  return compareSortedPartAscending(y, x);
 }
 
 function mapSortedPart(part: SortedPart): NodeIdentifier {
@@ -700,17 +706,22 @@ function mapSortedPart(part: SortedPart): NodeIdentifier {
 }
 
 function createSortedParts(): SortedParts {
-  return { bin: new SortedBin(compareSortedPart, { mapper: mapSortedPart }), parts: new Map() };
+  return {
+    ascending: new SortedBin(compareSortedPartAscending, { mapper: mapSortedPart }),
+    descending: new SortedBin(compareSortedPartDescending, { mapper: mapSortedPart }),
+    parts: new Map()
+  };
 }
 
-function addSortedPart({ bin, parts }: SortedParts, part: SortedPart): void {
-  bin.add(part);
+function addSortedPart({ ascending, descending, parts }: SortedParts, part: SortedPart): void {
+  ascending.add(part);
+  descending.add(part);
   parts.set(part['@id'], part);
 }
 
 /** Returns `true` if the part was found and deleted. */
-function deleteSortedPart({ bin, parts }: SortedParts, part: SortedPart): boolean {
-  return bin.delete(part) && parts.delete(part['@id']);
+function deleteSortedPart({ ascending, descending, parts }: SortedParts, part: SortedPart): boolean {
+  return ascending.delete(part) && descending.delete(part) && parts.delete(part['@id']);
 }
 
 /** Converts "temporal" into number for sorting, absent or invalid "temporal" is `0`. */
