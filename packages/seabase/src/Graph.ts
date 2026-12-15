@@ -357,10 +357,11 @@ class Graph extends EventTarget {
 
       added ? holderAtIds.add(atId) : holderAtIds.delete(atId);
     } else {
-      key === 'hasPart' && this.#updateSortedPart(state, this.#store.get(atId), value, added);
-
       // Auto-inverse: if this node added/removed a child, the child should add/remove this node as a parent, and vice versa.
       added ? this.#linkPart(state, atId, key, value) : this.#unlinkPart(state, atId, key, value);
+
+      // Same as #linkPart()/#unlinkPart(): links are updated first, then the sorted list.
+      key === 'hasPart' && this.#updateSortedPart(state, this.#store.get(atId), value, added);
     }
   }
 
