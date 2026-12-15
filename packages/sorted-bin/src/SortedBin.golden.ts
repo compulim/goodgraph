@@ -7,6 +7,15 @@ function toArrays<T>(sortedBin: SortedBin<T>): T[][] {
   return sortedBin.values().map(bin => Array.from(bin.values()));
 }
 
+/** Adds the value and returns the keys before the value is added. */
+function addAndSnapshotKeys<T>(sortedBin: SortedBin<T>, value: T): { binKeys: readonly object[]; key: object } {
+  const snapshot = { binKeys: sortedBin.values().map(bin => bin.key), key: sortedBin.key };
+
+  sortedBin.add(value);
+
+  return snapshot;
+}
+
 function createSortedBinOf30(): SortedBin<number> {
   const sortedBin = new SortedBin<number>((x, y) => x - y, { maxQuorum: 12 });
 
@@ -42,35 +51,39 @@ scenario(
       );
 
     bdd
-      .given('a sorted bin of 0...29 with max quorum of 12', () => {
-        const sortedBin = createSortedBinOf30();
-
-        return { binKeys: sortedBin.values().map(bin => bin.key), sortedBin };
-      })
-      .when('14.5 is added', ({ sortedBin }) => sortedBin.add(14.5))
-      .then('should have 11 values in the second bin', ({ sortedBin }) =>
+      .given('a sorted bin of 0...29 with max quorum of 12', createSortedBinOf30)
+      .when('14.5 is added', sortedBin => addAndSnapshotKeys(sortedBin, 14.5))
+      .then('should have 11 values in the second bin', sortedBin =>
         assert.deepEqual(toArrays(sortedBin), [
           [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
           [10, 11, 12, 13, 14, 14.5, 15, 16, 17, 18, 19],
           [20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
         ])
       )
-      .and('should only change the key of the second bin', ({ binKeys, sortedBin }) =>
+      .and('should change the key', (sortedBin, { key }) => assert.notEqual(sortedBin.key, key))
+      .and('should only change the key of the second bin', (sortedBin, { binKeys }) =>
         assert.deepEqual(
           sortedBin.values().map((bin, index) => bin.key === binKeys[index]),
           [true, false, true]
         )
       )
-      .when('15.5 is added', ({ sortedBin }) => sortedBin.add(15.5))
-      .then('should have 12 values in the second bin', ({ sortedBin }) =>
+      .when('15.5 is added', sortedBin => addAndSnapshotKeys(sortedBin, 15.5))
+      .then('should have 12 values in the second bin', sortedBin =>
         assert.deepEqual(toArrays(sortedBin), [
           [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
           [10, 11, 12, 13, 14, 14.5, 15, 15.5, 16, 17, 18, 19],
           [20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
         ])
       )
-      .when('10.5 is added', ({ sortedBin }) => sortedBin.add(10.5))
-      .then('should split the second bin into 2 bins of similar size', ({ sortedBin }) =>
+      .and('should change the key', (sortedBin, { key }) => assert.notEqual(sortedBin.key, key))
+      .and('should only change the key of the second bin', (sortedBin, { binKeys }) =>
+        assert.deepEqual(
+          sortedBin.values().map((bin, index) => bin.key === binKeys[index]),
+          [true, false, true]
+        )
+      )
+      .when('10.5 is added', sortedBin => addAndSnapshotKeys(sortedBin, 10.5))
+      .then('should split the second bin into 2 bins of similar size', sortedBin =>
         assert.deepEqual(toArrays(sortedBin), [
           [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
           [10, 10.5, 11, 12, 13, 14, 14.5],
@@ -78,7 +91,14 @@ scenario(
           [20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
         ])
       )
-      .and('should keep the keys of other bins', ({ binKeys, sortedBin }) => {
+      .and('should change the key', (sortedBin, { key }) => assert.notEqual(sortedBin.key, key))
+      .and('should only keep the keys of the first and the last bins', (sortedBin, { binKeys }) =>
+        assert.deepEqual(
+          sortedBin.values().map(bin => binKeys.includes(bin.key)),
+          [true, false, false, true]
+        )
+      )
+      .and('should keep the keys of the first and the last bins at their positions', (sortedBin, { binKeys }) => {
         assert.equal(sortedBin.values()[0]?.key, binKeys[0]);
         assert.equal(sortedBin.values()[3]?.key, binKeys[2]);
       });

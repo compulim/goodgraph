@@ -1,3 +1,4 @@
+import binarySearch from './binarySearch.ts';
 import createReadonlyArrayView from './createReadonlyArrayView.ts';
 
 type Bin<T> = {
@@ -47,24 +48,6 @@ function createBinState<T>(): BinState<T> {
   return state;
 }
 
-/** Binary search, returns the first index in `[0, length)` which the predicate is truthy, otherwise, `length`. */
-function search(length: number, predicate: (index: number) => boolean): number {
-  let low = 0;
-  let high = length;
-
-  while (low < high) {
-    const middle = (low + high) >>> 1;
-
-    if (predicate(middle)) {
-      high = middle;
-    } else {
-      low = middle + 1;
-    }
-  }
-
-  return low;
-}
-
 class SortedBin<T> {
   constructor(comparer: (x: T, y: T) => number, init?: SortedBinInit | undefined) {
     if (typeof comparer !== 'function') {
@@ -112,13 +95,13 @@ class SortedBin<T> {
 
     // Find the first bin which its last value is greater than the value. If not found, append to the last bin.
     const binIndex = Math.min(
-      search(binStates.length, index => this.#compareLast(value, index) < 0),
+      binarySearch(binStates.length, index => this.#compareLast(value, index) < 0),
       binStates.length - 1
     );
 
     const binState = binStates[binIndex] as BinState<T>;
     const { array } = binState;
-    const index = search(array.length, index => this.#comparer(value, array[index] as T) < 0);
+    const index = binarySearch(array.length, index => this.#comparer(value, array[index] as T) < 0);
 
     array.splice(index, 0, value);
     binState.key = createKey();
@@ -139,7 +122,7 @@ class SortedBin<T> {
 
     // Find the first bin which its last value is equal to or greater than the value.
     for (
-      let binIndex = search(binStates.length, index => this.#compareLast(value, index) <= 0);
+      let binIndex = binarySearch(binStates.length, index => this.#compareLast(value, index) <= 0);
       binIndex < binStates.length;
       binIndex++
     ) {
@@ -147,7 +130,7 @@ class SortedBin<T> {
       const { array } = binState;
 
       for (
-        let index = search(array.length, index => comparer(value, array[index] as T) <= 0);
+        let index = binarySearch(array.length, index => comparer(value, array[index] as T) <= 0);
         index < array.length;
         index++
       ) {
