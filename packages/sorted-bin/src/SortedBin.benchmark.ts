@@ -117,6 +117,11 @@ function createFilled(implementation: Implementation, values: readonly number[])
   return container;
 }
 
+/** Number of operations before resetting, keeps N within 10% of the size. */
+function getMaxBatchSize(size: number): number {
+  return Math.max(1, Math.min(1024, Math.floor(size / 10)));
+}
+
 const scenarios: readonly Scenario<Implementation>[] = [
   {
     name: 'Add N values in random order',
@@ -135,18 +140,53 @@ const scenarios: readonly Scenario<Implementation>[] = [
     }
   },
   {
-    name: 'Add 1 value at random position, then delete it (N values)',
+    name: 'Add 1 value at random position (N values)',
     setup: (implementation, size) => {
       let container = createFilled(implementation, createRandomValues(size));
+      const maxBatchSize = getMaxBatchSize(size);
       const values = createRandomValues(1024, 7);
+      const added: number[] = [];
       let index = 0;
 
       return {
+        maxBatchSize,
         op: () => {
           const value = values[index++ & 1023] as number;
 
           container = implementation.add(container, value);
+          added.push(value);
+        },
+        // Deletes values added in the batch to keep N steady.
+        reset: () => {
+          for (const value of added.splice(0)) {
+            container = implementation.delete(container, value);
+          }
+        }
+      };
+    }
+  },
+  {
+    name: 'Delete 1 value at random position (N values)',
+    setup: (implementation, size) => {
+      const values = createRandomValues(size);
+      let container = createFilled(implementation, values);
+      const maxBatchSize = getMaxBatchSize(size);
+      const deleted: number[] = [];
+      let index = 0;
+
+      return {
+        maxBatchSize,
+        op: () => {
+          const value = values[index++ % size] as number;
+
           container = implementation.delete(container, value);
+          deleted.push(value);
+        },
+        // Adds back values deleted in the batch to keep N steady.
+        reset: () => {
+          for (const value of deleted.splice(0)) {
+            container = implementation.add(container, value);
+          }
         }
       };
     }
