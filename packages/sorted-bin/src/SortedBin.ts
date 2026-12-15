@@ -50,21 +50,6 @@ function createBinState<T>(): BinState<T> {
   return state;
 }
 
-/** Replaces content of the array in-place, returns `true` if the content has changed, otherwise, `false`. */
-function replaceArray<T>(array: T[], nextValues: readonly T[]): boolean {
-  if (array.length === nextValues.length && array.every((value, index) => Object.is(value, nextValues[index]))) {
-    return false;
-  }
-
-  array.length = nextValues.length;
-
-  for (let index = 0; index < nextValues.length; index++) {
-    array[index] = nextValues[index] as T;
-  }
-
-  return true;
-}
-
 function assertQuorum(name: string, value: number): void {
   if (!Number.isSafeInteger(value) || value < 1) {
     throw new RangeError(`"${name}" must be a positive integer`);
@@ -155,7 +140,7 @@ class SortedBin<T> {
     array.splice(index, 0, value);
     binState.key = createKey();
 
-    array.length > this.#maxQuorum && this.#rebalanceFrom(binIndex);
+    array.length > this.#maxQuorum && this.#split(binIndex);
 
     this.#key = createKey();
   }
@@ -217,38 +202,17 @@ class SortedBin<T> {
     return this.#comparer(value, array[array.length - 1] as T);
   }
 
-  /** Re-chunks values in the bin and all bins after it into bins of `quorum` size. */
-  #rebalanceFrom(binIndex: number): void {
-    const binStates = this.#binStates;
-    const quorum = this.#quorum;
-    const values: T[] = [];
+  /** Splits the overflowing bin into 2 bins: the first bin keeps `quorum` values, the second bin takes the rest. */
+  #split(binIndex: number): void {
+    const binState = this.#binStates[binIndex] as BinState<T>;
+    const nextBinState = createBinState<T>();
 
-    for (let index = binIndex; index < binStates.length; index++) {
-      for (const value of (binStates[index] as BinState<T>).array) {
-        values.push(value);
-      }
+    for (const value of binState.array.splice(this.#quorum)) {
+      nextBinState.array.push(value);
     }
 
-    const nextNumBins = binIndex + Math.ceil(values.length / quorum);
-
-    for (let index = binIndex; index < nextNumBins; index++) {
-      let binState = binStates[index];
-
-      if (!binState) {
-        binState = createBinState();
-        binStates.push(binState);
-        this.#bins.push(binState.bin);
-      }
-
-      const offset = (index - binIndex) * quorum;
-
-      if (replaceArray(binState.array, values.slice(offset, offset + quorum))) {
-        binState.key = createKey();
-      }
-    }
-
-    binStates.splice(nextNumBins);
-    this.#bins.splice(nextNumBins);
+    this.#binStates.splice(binIndex + 1, 0, nextBinState);
+    this.#bins.splice(binIndex + 1, 0, nextBinState.bin);
   }
 }
 

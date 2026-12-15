@@ -41,6 +41,8 @@ Same as `add()`, when an element is removed by `remove()`, it is removed from th
 ]
 ```
 
+Bins are not aligned to fixed index ranges. After adding, deleting and rebalancing, a bin could have any number of entries between 1 and "max quorum".
+
 ### Quorum and rebalancing
 
 The quorum (1000) is configurable and it is not a strict value. There is another configurable "max quorum" number.
@@ -85,14 +87,14 @@ When a node with temporal number 10.5 is added.
 ]
 ```
 
-After rebalance.
+After rebalance, the overflowing array is split into 2 arrays: the first array keeps "quorum" number of elements, the second array takes the rest. Other arrays are not touched, so rebalancing is local and their `key` objects are kept.
 
 ```
 [
-  [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+  [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], // Not touched
   [10, 10.5, 11, 12, 13, 14, 14.5, 15, 15.5, 16], // 10 elements after rebalance
-  [17, 18, 19, 20, 21, 22, 23, 24, 25, 26], // 10 elements after rebalance
-  [27, 28, 29]
+  [17, 18, 19], // 3 elements after rebalance, the rest of the overflowing array
+  [20, 21, 22, 23, 24, 25, 26, 27, 28, 29] // Not touched
 ]
 ```
 

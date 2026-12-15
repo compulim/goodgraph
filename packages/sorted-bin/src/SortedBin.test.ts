@@ -114,7 +114,7 @@ scenario(
         expect(flatten(sortedBin).map(({ id }) => id)).toEqual(['d', 'a', 'b', 'c', 'e'])
       )
       .and('should be chunked into bins', sortedBin =>
-        expect(sortedBin.values().map(bin => bin.values().map(({ id }) => id))).toEqual([['d', 'a'], ['b', 'c'], ['e']])
+        expect(sortedBin.values().map(bin => bin.values().map(({ id }) => id))).toEqual([['d', 'a'], ['b'], ['c', 'e']])
       )
       .when('deleting a value which compare equal but not the same', sortedBin =>
         sortedBin.delete({ id: 'x', order: 1 })

@@ -23,6 +23,7 @@ sortedBin.key; // A new object is returned after any value is added or deleted.
 ## Notes
 
 - `quorum` defaults to 1,000, `maxQuorum` defaults to twice of `quorum`
+- When a bin has more than `maxQuorum` values, it is split into 2 bins locally: the first bin keeps `quorum` values, the second bin takes the rest
 - Values compared equal are kept in the order they were added
 - `delete()` uses `Object.is()` and only searches values compared equal to the value, do not mutate the sort key of an added value; delete it, mutate, then add it back
 - Arrays returned by `values()` are live views; modifying them throws `TypeError`

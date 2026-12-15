@@ -60,17 +60,18 @@ scenario(
         ])
       )
       .when('10.5 is added', ({ sortedBin }) => sortedBin.add(10.5))
-      .then('should rebalance', ({ sortedBin }) =>
+      .then('should split the second bin into 2', ({ sortedBin }) =>
         assert.deepEqual(toArrays(sortedBin), [
           [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
           [10, 10.5, 11, 12, 13, 14, 14.5, 15, 15.5, 16],
-          [17, 18, 19, 20, 21, 22, 23, 24, 25, 26],
-          [27, 28, 29]
+          [17, 18, 19],
+          [20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
         ])
       )
-      .and('should keep the key of the first bin', ({ binKeys, sortedBin }) =>
-        assert.equal(sortedBin.values()[0]?.key, binKeys[0])
-      );
+      .and('should keep the keys of other bins', ({ binKeys, sortedBin }) => {
+        assert.equal(sortedBin.values()[0]?.key, binKeys[0]);
+        assert.equal(sortedBin.values()[3]?.key, binKeys[2]);
+      });
 
     bdd
       .given('a sorted bin of 0...4 and 5', () => {
