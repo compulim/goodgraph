@@ -12,11 +12,11 @@ Golden stories below. Add all my golden stories to `Graph.nodeReference.golden.t
 graph.edit(({ insertNode }) => {
   const person = insertNode('_:person-1')
 
-  person['@type'] = 'Person';
+  person['@type'] = new Set(['Person']);
 
   const message = insertNode('_:message-1');
 
-  message['@type'] = 'Message';
+  message['@type'] = new Set(['Message']);
   message.sender = [{ '@id': '_:person-1' }];
 
   // When edit() ends, make sure all referenced node exists.
@@ -31,12 +31,12 @@ assert.deepEqual(graph.queryByIdentifier('_:message-1')!.sender, [{ '@id': '_:pe
 graph.edit(({ insertNode }) => {
   const person = insertNode('_:person-1')
 
-  person['@type'] = 'Person';
+  person['@type'] = new Set(['Person']);
   person.subjectOf = [{ '@id': '_:message-1' }]; // Will check existence of _:message-1 on edit() end.
 
   const message = insertNode('_:message-1');
 
-  message['@type'] = 'Message';
+  message['@type'] = new Set(['Message']);
   message.sender = [{ '@id': '_:person-1' }]; // Cross reference is fine.
 });
 
@@ -51,7 +51,7 @@ try {
   graph.edit(({ insertNode }) => {
     const message = insertNode('_:message-1');
 
-    message['@type'] = 'Message';
+    message['@type'] = new Set(['Message']);
     message.sender = [{ '@id': '_:person-1' }];
   });
 } catch {
@@ -66,11 +66,11 @@ try {
 graph.edit(({ insertNode }) => {
   const person = insertNode('_:person-1');
 
-  person['@type'] = 'Person';
+  person['@type'] = new Set(['Person']);
 
   const message = insertNode('_:message-1');
 
-  message['@type'] = 'Message';
+  message['@type'] = new Set(['Message']);
   message.sender = [{ '@id': '_:person-1' }, 'John Doe']; // Mixed value type is okay, as long as they are boolean, number, string, or blank node.
 });
 ```
@@ -81,11 +81,11 @@ graph.edit(({ insertNode }) => {
 graph.edit(({ insertNode }) => {
   const person = insertNode('_:person-1');
 
-  person['@type'] = 'Person';
+  person['@type'] = new Set(['Person']);
 
   const message = insertNode('_:message-1');
 
-  message['@type'] = 'Message';
+  message['@type'] = new Set(['Message']);
   message.sender = [{ '@id': '_:person-1' }];
 });
 
@@ -107,11 +107,11 @@ try {
 graph.edit(({ insertNode }) => {
   const person = insertNode('_:person-1');
 
-  person['@type'] = 'Person';
+  person['@type'] = new Set(['Person']);
 
   const message = insertNode('_:message-1');
 
-  message['@type'] = 'Message';
+  message['@type'] = new Set(['Message']);
   message.sender = [{ '@id': '_:person-1' }];
 });
 
@@ -128,11 +128,11 @@ graph.edit(({ deleteNode }) => {
 graph.edit(({ insertNode }) => {
   const person = insertNode('_:person-1');
 
-  person['@type'] = 'Person';
+  person['@type'] = new Set(['Person']);
 
   const message = insertNode('_:message-1');
 
-  message['@type'] = 'Message';
+  message['@type'] = new Set(['Message']);
 
   try {
     message.sender = [{ '@id': '_:person-1', '@type': 'Person' }];
@@ -175,5 +175,39 @@ graph.edit(({ insertNode }) => {
   } catch {
     // Throw immediately, cannot reference the node itself.
   }
+});
+```
+
+## Copy on commit
+
+```ts
+graph.edit(({ insertNode }) => {
+  const message = insertNode('_:message-1');
+
+  message['@type'] = new Set(['Message']);
+
+  const person = insertNode('_:person-1');
+
+  person['@type'] = new Set(['Person']);
+
+  message.sender = [{ '@id': '_:person-1' }];
+  message.sender[0]!['@id'] = '_:person-2'; // This is fine.
+});
+
+// When commit, all node references are copied and frozen.
+
+graph.edit(({ insertNode }) => {
+  const message = graph.queryByIdentifier('_:message-1');
+  const person = insertNode('_:person-2');
+
+  person['@type'] = new Set(['Person']);
+
+  try {
+    message.sender[0]!['@id'] = '_:person-2';
+  } catch {
+    // Throw immediately due to frozen, post-edit, the node reference object is copied and frozen.
+  }
+
+  message.sender[0] = [{ '@id': '_:person-2' }]; // This is working.
 });
 ```
