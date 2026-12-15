@@ -8,9 +8,19 @@ function toArrays<T>(sortedBin: SortedBin<T>): T[][] {
 }
 
 function createSortedBinOf30(): SortedBin<number> {
-  const sortedBin = new SortedBin<number>((x, y) => x - y, { maxQuorum: 12, quorum: 10 });
+  const sortedBin = new SortedBin<number>((x, y) => x - y, { maxQuorum: 12 });
 
-  for (let value = 0; value < 30; value++) {
+  // Builds 3 bins of 10 values: [0...9], [10...19], [20...29].
+  for (const value of [
+    // 13 values in a single bin, overflow and split into [0...5, 9] and [10...14, 19].
+    ...[0, 1, 2, 3, 4, 5, 9, 10, 11, 12, 13, 14, 19],
+    // Fill up [0...9].
+    ...[6, 7, 8],
+    // 13 values in the second bin, overflow and split into [10...15, 19] and [20...25].
+    ...[15, 20, 21, 22, 23, 24, 25],
+    // Fill up [10...19] and [20...29].
+    ...[16, 17, 18, 26, 27, 28, 29]
+  ]) {
     sortedBin.add(value);
   }
 
@@ -21,7 +31,7 @@ scenario(
   'Golden stories of SortedBin from DESIGN.md',
   bdd => {
     bdd
-      .given('a sorted bin of 0...29 with quorum of 10 and max quorum of 12', createSortedBinOf30)
+      .given('a sorted bin of 0...29 with max quorum of 12', createSortedBinOf30)
       .when('it is read', () => {})
       .then('should have 3 bins of 10 values', sortedBin =>
         assert.deepEqual(toArrays(sortedBin), [
@@ -32,7 +42,7 @@ scenario(
       );
 
     bdd
-      .given('a sorted bin of 0...29 with quorum of 10 and max quorum of 12', () => {
+      .given('a sorted bin of 0...29 with max quorum of 12', () => {
         const sortedBin = createSortedBinOf30();
 
         return { binKeys: sortedBin.values().map(bin => bin.key), sortedBin };
@@ -60,11 +70,11 @@ scenario(
         ])
       )
       .when('10.5 is added', ({ sortedBin }) => sortedBin.add(10.5))
-      .then('should split the second bin into 2', ({ sortedBin }) =>
+      .then('should split the second bin into 2 bins of similar size', ({ sortedBin }) =>
         assert.deepEqual(toArrays(sortedBin), [
           [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
-          [10, 10.5, 11, 12, 13, 14, 14.5, 15, 15.5, 16],
-          [17, 18, 19],
+          [10, 10.5, 11, 12, 13, 14, 14.5],
+          [15, 15.5, 16, 17, 18, 19],
           [20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
         ])
       )
@@ -74,19 +84,24 @@ scenario(
       });
 
     bdd
-      .given('a sorted bin of 0...4 and 5', () => {
-        const sortedBin = new SortedBin<number>((x, y) => x - y, { maxQuorum: 5, quorum: 5 });
+      .given('a sorted bin of 0...9 with max quorum of 9', () => {
+        const sortedBin = new SortedBin<number>((x, y) => x - y, { maxQuorum: 9 });
 
-        for (let value = 0; value < 6; value++) {
+        for (let value = 0; value < 10; value++) {
           sortedBin.add(value);
         }
 
         return sortedBin;
       })
       .when('it is read', () => {})
-      .then('should have 2 bins', sortedBin => assert.deepEqual(toArrays(sortedBin), [[0, 1, 2, 3, 4], [5]]))
-      .when('5 is deleted', sortedBin => sortedBin.delete(5))
-      .then('should return true', (_, outcome) => assert.equal(outcome, true))
+      .then('should have 2 bins of 5 values', sortedBin =>
+        assert.deepEqual(toArrays(sortedBin), [
+          [0, 1, 2, 3, 4],
+          [5, 6, 7, 8, 9]
+        ])
+      )
+      .when('5...9 are deleted', sortedBin => [5, 6, 7, 8, 9].map(value => sortedBin.delete(value)))
+      .then('should return true', (_, outcome) => assert.deepEqual(outcome, [true, true, true, true, true]))
       .and('should remove the empty bin', sortedBin => assert.deepEqual(toArrays(sortedBin), [[0, 1, 2, 3, 4]]));
   },
   { afterEach, beforeEach, describe, it }

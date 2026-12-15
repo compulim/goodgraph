@@ -10,14 +10,11 @@ type Bin<T> = {
 
 type SortedBinInit = {
   /**
-   * Maximum number of values in a bin before rebalancing is needed, must be equal to or greater than `quorum`.
+   * Maximum number of values in a bin, must be a positive integer. Defaults to 2,000.
    *
-   * Defaults to twice of `quorum`.
+   * When a bin has more values than this number, it will be split into 2 bins of similar size.
    */
   readonly maxQuorum?: number | undefined;
-
-  /** Number of values in a bin after rebalancing, must be a positive integer. Defaults to 1,000. */
-  readonly quorum?: number | undefined;
 };
 
 type BinState<T> = {
@@ -26,7 +23,7 @@ type BinState<T> = {
   key: object;
 };
 
-const DEFAULT_QUORUM = 1_000;
+const DEFAULT_MAX_QUORUM = 2_000;
 
 function createKey(): object {
   return Object.freeze({});
@@ -48,12 +45,6 @@ function createBinState<T>(): BinState<T> {
   };
 
   return state;
-}
-
-function assertQuorum(name: string, value: number): void {
-  if (!Number.isSafeInteger(value) || value < 1) {
-    throw new RangeError(`"${name}" must be a positive integer`);
-  }
 }
 
 /** Binary search, returns the first index in `[0, length)` which the predicate is truthy, otherwise, `length`. */
@@ -80,21 +71,14 @@ class SortedBin<T> {
       throw new TypeError('"comparer" must be a function');
     }
 
-    const quorum = init?.quorum ?? DEFAULT_QUORUM;
+    const maxQuorum = init?.maxQuorum ?? DEFAULT_MAX_QUORUM;
 
-    assertQuorum('quorum', quorum);
-
-    const maxQuorum = init?.maxQuorum ?? quorum * 2;
-
-    assertQuorum('maxQuorum', maxQuorum);
-
-    if (maxQuorum < quorum) {
-      throw new RangeError('"maxQuorum" must be equal to or greater than "quorum"');
+    if (!Number.isSafeInteger(maxQuorum) || maxQuorum < 1) {
+      throw new RangeError('"maxQuorum" must be a positive integer');
     }
 
     this.#comparer = comparer;
     this.#maxQuorum = maxQuorum;
-    this.#quorum = quorum;
     this.#binsView = createReadonlyArrayView(this.#bins);
   }
 
@@ -105,7 +89,6 @@ class SortedBin<T> {
   readonly #comparer: (x: T, y: T) => number;
   #key: object = createKey();
   readonly #maxQuorum: number;
-  readonly #quorum: number;
 
   /** Object for checking version. A new object is returned after any value is added or deleted. */
   get key(): object {
@@ -202,12 +185,12 @@ class SortedBin<T> {
     return this.#comparer(value, array[array.length - 1] as T);
   }
 
-  /** Splits the overflowing bin into 2 bins: the first bin keeps `quorum` values, the second bin takes the rest. */
+  /** Splits the overflowing bin into 2 bins of similar size, the first bin takes the extra value if any. */
   #split(binIndex: number): void {
     const binState = this.#binStates[binIndex] as BinState<T>;
     const nextBinState = createBinState<T>();
 
-    for (const value of binState.array.splice(this.#quorum)) {
+    for (const value of binState.array.splice(Math.ceil(binState.array.length / 2))) {
       nextBinState.array.push(value);
     }
 

@@ -25,7 +25,7 @@ function catchError(fn: () => unknown): unknown {
 }
 
 scenario(
-  'SortedBin with default quorum',
+  'SortedBin with default max quorum',
   bdd => {
     bdd
       .given('an empty sorted bin', () => new SortedBin<number>(compareNumber))
@@ -102,7 +102,7 @@ scenario(
     const e: Item = { id: 'e', order: 2 };
 
     bdd
-      .given('a sorted bin with quorum of 2', () => new SortedBin<Item>(compareItem, { maxQuorum: 2, quorum: 2 }))
+      .given('a sorted bin with max quorum of 2', () => new SortedBin<Item>(compareItem, { maxQuorum: 2 }))
       .when('values are added', sortedBin => {
         sortedBin.add(e);
         sortedBin.add(a);
@@ -216,21 +216,15 @@ scenario(
       .given('nothing', () => ({}))
       .when('constructed with invalid arguments', () => [
         catchError(() => new SortedBin(undefined as unknown as () => number)),
-        catchError(() => new SortedBin(compareNumber, { quorum: 0 })),
-        catchError(() => new SortedBin(compareNumber, { quorum: 1.5 })),
         catchError(() => new SortedBin(compareNumber, { maxQuorum: 0 })),
-        catchError(() => new SortedBin(compareNumber, { maxQuorum: 9, quorum: 10 }))
+        catchError(() => new SortedBin(compareNumber, { maxQuorum: 1.5 }))
       ])
       .then('should throw', (_, outcome) => {
         expect(outcome[0]).toBeInstanceOf(TypeError);
         expect(outcome[1]).toBeInstanceOf(RangeError);
         expect(outcome[2]).toBeInstanceOf(RangeError);
-        expect(outcome[3]).toBeInstanceOf(RangeError);
-        expect(outcome[4]).toBeInstanceOf(RangeError);
       })
-      .when('constructed with quorum equals to max quorum', () =>
-        catchError(() => new SortedBin(compareNumber, { maxQuorum: 10, quorum: 10 }))
-      )
+      .when('constructed with max quorum of 1', () => catchError(() => new SortedBin(compareNumber, { maxQuorum: 1 })))
       .then('should not throw', (_, outcome) => expect(outcome).toBeUndefined());
   },
   facility
@@ -240,14 +234,14 @@ scenario(
   'Randomized operations',
   bdd => {
     bdd
-      .given('a sorted bin with quorum of 5 and max quorum of 8', () => {
+      .given('a sorted bin with max quorum of 8', () => {
         let seed = 1;
         const random = (): number => (seed = (seed * 16807) % 2147483647) / 2147483647;
 
         return {
           random,
           reference: [] as Item[],
-          sortedBin: new SortedBin<Item>(compareItem, { maxQuorum: 8, quorum: 5 })
+          sortedBin: new SortedBin<Item>(compareItem, { maxQuorum: 8 })
         };
       })
       .when('values are randomly added and deleted', ({ random, reference, sortedBin }) => {
