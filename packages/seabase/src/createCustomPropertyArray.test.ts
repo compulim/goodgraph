@@ -18,7 +18,7 @@ const INITIAL_VALUES: readonly CustomPropertyValue[] = Object.freeze(['a', 'b', 
 
 function createSubject(values: readonly CustomPropertyValue[] = INITIAL_VALUES): Subject {
   const subject: Subject = {
-    ...createCustomPropertyArray('name', values, () => {
+    ...createCustomPropertyArray('_:node', 'name', values, () => {
       subject.writeCount++;
 
       if (!subject.writable) {
@@ -659,7 +659,7 @@ scenario(
       .then('should return the exposed array', ({ exposed }, operation) => expect(operation(exposed)).toBe(exposed))
       .and('should validate elements pushed to the returned array', ({ exposed }, operation) => {
         expect(() => (operation(exposed) as unknown[]).push({})).toThrow(
-          'Element of "name" must be a boolean, number, or string'
+          'Element of "name" must be a boolean, number, string, or node reference'
         );
         expect(exposed).not.toContainEqual({});
       })
@@ -717,7 +717,9 @@ scenario(
       .then('should return the wrapper', ({ wrapper }, result) => expect(result).toBe(wrapper))
       .and('should reverse the array', ({ subject }) => expect([...subject.exposed]).toEqual(['c', 'b', 'a']))
       .and('should validate elements pushed to the wrapper', ({ subject, wrapper }) => {
-        expect(() => wrapper.push({} as string)).toThrow('Element of "name" must be a boolean, number, or string');
+        expect(() => wrapper.push({} as string)).toThrow(
+          'Element of "name" must be a boolean, number, string, or node reference'
+        );
         expect([...subject.exposed]).toEqual(['c', 'b', 'a']);
       })
       .and('should call onWrite() when writing to the wrapper', ({ subject, wrapper }) => {
@@ -726,6 +728,71 @@ scenario(
         expect(() => wrapper.push('d')).toThrow('Not writable');
         expect([...subject.exposed]).toEqual(['c', 'b', 'a']);
       });
+  },
+  facility
+);
+
+scenario(
+  'createCustomPropertyArray() ownNodeReference() node references',
+  bdd => {
+    bdd
+      .given('an array with a node reference which is live', () => {
+        const reference = { '@id': '_:person-1' };
+        const subject = createSubject([reference as unknown as CustomPropertyValue]);
+
+        return { reference, subject };
+      })
+      .when('the node reference is modified before ownNodeReference()', ({ reference, subject }) => {
+        reference['@id'] = '_:person-2';
+
+        return subject.exposed[0];
+      })
+      .then('should be the same live object', ({ reference }, element) => expect(element).toBe(reference))
+      .when('ownNodeReference() is called and the original object is modified', ({ reference, subject }) => {
+        subject.ownNodeReference();
+        subject.checkpoint();
+
+        reference['@id'] = '_:person-3';
+
+        return subject.exposed[0] as { '@id': string };
+      })
+      .then('should be a frozen copy', ({ reference }, element) => {
+        expect(element).not.toBe(reference);
+        expect(element).toEqual({ '@id': '_:person-2' });
+        expect(Object.isFrozen(element)).toBe(true);
+      })
+      .and('should throw when "@id" is modified, even if writable', ({ subject }, element) => {
+        expect(() => (element['@id'] = '_:person-4')).toThrow(TypeError);
+        expect(subject.exposed[0]).toEqual({ '@id': '_:person-2' });
+      })
+      .and('should allow replacing the node reference', ({ subject }) => {
+        subject.exposed[0] = { '@id': '_:person-4' } as unknown as CustomPropertyValue;
+        subject.ownNodeReference();
+
+        expect(subject.exposed[0]).toEqual({ '@id': '_:person-4' });
+        expect(Object.isFrozen(subject.exposed[0])).toBe(true);
+      });
+  },
+  facility
+);
+
+scenario(
+  'createCustomPropertyArray() ownNodeReference() with invalid node reference',
+  bdd => {
+    bdd
+      .given('an array with a node reference modified to an invalid value after written', () => {
+        const reference = { '@id': '_:person-1' };
+        const subject = createSubject();
+
+        subject.exposed.push(reference as unknown as CustomPropertyValue);
+        reference['@id'] = 'person-1';
+
+        return subject;
+      })
+      .when('ownNodeReference() is called', subject => captureError(() => subject.ownNodeReference()))
+      .then('should throw', (_, error) =>
+        expect(error).toEqual(new TypeError('Element of "name" must be a boolean, number, string, or node reference'))
+      );
   },
   facility
 );
