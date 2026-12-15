@@ -6,116 +6,26 @@ Children node identifiers can be retrieved as a sorted list of a specified paren
 
 ## Technical design
 
-Children are sorted by insertion sort.
+In general, children are sorted by insertion sort.
 
-Every (parent) node contains a private member of sorted children list (a.k.a. internal list). On post-`edit()`:
+Every (parent) node contains a private member of sorted children list (backed by the `sorted-bin` package). The newly added/removed child nodes are inserted to and removed from the internal list on post-`edit()`.
 
-- When a child node is removed from `hasPart`, the child node is removed from the sorted list
-- When a child node is added to `hasPart`, the child node is insert-sorted into the list
-- When a child node is removed-then-added, or added-then-removed in same `edit()` session, they are not processed
+When the child node is being edited, it need to be removed from the internal list (with previous `temporal` value), and then re-added to the list with a new `temporal` value.
 
-The list probably looks like:
+The element in the list is probably looks like:
 
 ```
-[
-  {
-    "atId": "_:message-1",
-    "temporalNumber": 1796083200000 // 2026-12-01T00:00:00Z
-  },
-  {
-    "atId": "_:message-2",
-    "temporalNumber": 1796169600000 // 2026-12-02T00:00:00Z
-  }
-]
+{
+  "@id": "_:message-1",
+  "temporalNumber": 1796083200000 // 2026-12-01T00:00:00.000Z
+}
 ```
 
-### Return value
+The `graph.getSortedPartIdentifiers()` is more-or-less return of the `SortedBin.values()`, which is a 2D array, but only contains the `@id`.
 
-`graph.getSortedPartIdentifiers()` return a 2D array. The first level contains a bucket of entries. The second level contains a limited number of entries.
-
+```ts
+assert.deepEqual(graph.getSortedPartIdentifiers(), ['_:message-1', '_:message-2']);
 ```
-[
-  [0th...999th],
-  [1000th...1999th],
-  [2000th...2999th]
-]
-```
-
-#### Quorum and rebalancing
-
-The quorum (1000) is configurable and it is not a strict value. There is another configurable "max quorum" number.
-
-Let's say, the quorum is 10 and max quorum is 12. The following is their temporal number.
-
-```
-[
-  [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
-  [10, 11, 12, 13, 14, 15, 16, 17, 18, 19],
-  [20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
-]
-```
-
-When a node with temporal number 14.5 is added.
-
-```
-[
-  [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
-  [10, 11, 12, 13, 14, 14.5, 15, 16, 17, 18, 19], // 11 elements is good.
-  [20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
-]
-```
-
-When a node with temporal number 15.5 are added.
-
-```
-[
-  [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
-  [10, 11, 12, 13, 14, 14.5, 15, 15.5, 16, 17, 18, 19], // 12 elements is good, at max.
-  [20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
-]
-```
-
-When a node with temporal number 10.5 is added.
-
-```
-[
-  [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
-  [10, 10.5, 11, 12, 13, 14, 14.5, 15, 15.5, 16, 17, 18, 19], // 13 element is more than "max quourum", rebalancing is needed
-  [20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
-]
-```
-
-After rebalance.
-
-```
-[
-  [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
-  [10, 10.5, 11, 12, 13, 14, 14.5, 15, 15.5, 16], // 10 elements after rebalance
-  [17, 18, 19, 20, 21, 22, 23, 24, 25, 26], // 10 elements after rebalance
-  [27, 28, 29]
-]
-```
-
-Minimum quorum is 0. That means, if a second level array is emptied, it will be removed from the first level.
-
-```
-[
-  [0, 1, 2, 3, 4], // 5 elements is okay
-  [], // Will need to be "rebalanced" and removed
-]
-```
-
-After rebalance.
-
-```
-[
-  [0, 1, 2, 3, 4]
-]
-```
-
-#### Equality check
-
-Userland use equality check to see if the array has changed or not. While freezing an array is nice, cloning an array is expensive.
 
 ## Simple
 
