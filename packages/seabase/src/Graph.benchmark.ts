@@ -9,6 +9,7 @@ import { type NodeIdentifier } from './schema/NodeIdentifier.ts';
 // - BENCHMARK_SIZES: comma-separated number of children of the parent node, defaults to "10,100,1000,10000,100000".
 //
 // The graph has a parent node "_:c-1" with N children, and an unrelated parent node "_:c-2".
+// Every child has a distinct "temporal", in the same order as their index.
 // Operations involving a single child should be O(1) regardless of N.
 
 type Scenario = {
@@ -111,6 +112,10 @@ function childId(index: number): NodeIdentifier {
   return `_:m-${index}`;
 }
 
+function temporalAt(index: number): string {
+  return new Date(Date.UTC(2026, 0, 1) + index * 1000).toISOString();
+}
+
 function createGraph(size: number): { readonly controller: GraphController; readonly graph: Graph } {
   let controller: GraphController | undefined;
 
@@ -132,6 +137,7 @@ function createGraph(size: number): { readonly controller: GraphController; read
       const node = insertNode(childId(index));
 
       node['@type'].add('Message');
+      node.temporal = temporalAt(index);
       node.isPartOf = new Set(['_:c-1']);
     }
   });
@@ -404,6 +410,78 @@ const scenarios: readonly Scenario[] = [
           });
         } catch {}
       }
+  },
+  {
+    // Sorted children are live views, reading them does not copy.
+    name: 'Read the earliest child in ascending order',
+    setup:
+      ({ graph }) =>
+      () =>
+        graph.getSortedPartIdentifiers('_:c-1')[0]?.[0]
+  },
+  {
+    // A second sorted list is kept for descending order, reading it does not reverse.
+    name: 'Read the latest child in descending order',
+    setup:
+      ({ graph }) =>
+      () =>
+        graph.getSortedPartIdentifiers('_:c-1', { ascending: false, by: 'temporal' })[0]?.[0]
+  },
+  {
+    // Expected O(n): flattening copies every child.
+    name: 'Flatten sorted children (expected O(n))',
+    setup:
+      ({ graph }) =>
+      () =>
+        graph.getSortedPartIdentifiers('_:c-1').flat()
+  },
+  {
+    name: 'Insert and delete a child with the latest "temporal"',
+    setup: ({ controller, graph }) => {
+      const temporal = temporalAt(graph.queryByIdentifier('_:c-1')!.hasPart!.size);
+
+      return () => {
+        controller.edit(({ insertNode }) => {
+          const node = insertNode('_:new');
+
+          node['@type'].add('Message');
+          node.temporal = temporal;
+          node.isPartOf = new Set(['_:c-1']);
+        });
+        controller.edit(({ deleteNode }) => deleteNode('_:new'));
+      };
+    }
+  },
+  {
+    name: 'Move the earliest child to the latest by "temporal" and back',
+    setup: ({ controller, graph }) => {
+      const latest = temporalAt(graph.queryByIdentifier('_:c-1')!.hasPart!.size);
+
+      return () => {
+        controller.edit(() => {
+          getNode(graph, childId(0)).temporal = latest;
+        });
+        controller.edit(() => {
+          getNode(graph, childId(0)).temporal = temporalAt(0);
+        });
+      };
+    }
+  },
+  {
+    name: 'Modify "temporal" of a child and roll back',
+    setup: ({ controller, graph }) => {
+      const latest = temporalAt(graph.queryByIdentifier('_:c-1')!.hasPart!.size);
+
+      return () => {
+        try {
+          controller.edit(() => {
+            getNode(graph, childId(0)).temporal = latest;
+
+            throw new Error('Artificial error');
+          });
+        } catch {}
+      };
+    }
   }
 ];
 
