@@ -4,19 +4,7 @@ import { scenario } from '@testduet/given-when-then';
 import assert from 'node:assert';
 import * as NodeTest from 'node:test';
 import { Graph, type GraphController } from './Graph.ts';
-import { type Node } from './Node.ts';
 import { type NodeIdentifier } from './schema/NodeIdentifier.ts';
-
-type Conversation = Node & { '@type': ReadonlySet<'Conversation'> };
-type Message = Node & { '@type': ReadonlySet<'Message'> };
-
-function assertConversation(conversation: Node): asserts conversation is Conversation {
-  assert(conversation['@type'].has('Conversation'));
-}
-
-function assertMessage(message: Node): asserts message is Message {
-  assert(message['@type'].has('Message'));
-}
 
 function createGraph(): { readonly graph: Graph; readonly controller: GraphController } {
   let controller: GraphController | undefined;
@@ -198,6 +186,8 @@ scenario(
     bdd
       .given('a graph and a controller', () => createGraph())
       .when('children are added via "isPartOf" before the parent is inserted', ({ controller, graph }) => {
+        let resultInsideEdit: readonly (readonly NodeIdentifier[])[];
+
         controller.edit(({ insertNode }) => {
           const message1 = insertNode('_:message-1');
 
@@ -212,9 +202,11 @@ scenario(
           message2.temporal = new Date('2026-12-01T00:00:00.000Z').toISOString();
 
           insertNode('_:conversation')['@type'] = new Set(['Conversation']);
+
+          resultInsideEdit = graph.getSortedPartIdentifiers('_:conversation');
         });
 
-        return graph.getSortedPartIdentifiers('_:conversation');
+        return resultInsideEdit!;
       })
       .then('should return children node identifier in sorted order', (_, outcome) =>
         assert.deepEqual(outcome.flat(), ['_:message-2', '_:message-1'])
@@ -229,6 +221,8 @@ scenario(
     bdd
       .given('a graph and a controller', () => createGraph())
       .when('children are added via "hasPart" before children are inserted', ({ controller, graph }) => {
+        let resultInsideEdit: readonly (readonly NodeIdentifier[])[];
+
         controller.edit(({ insertNode }) => {
           const conversation = insertNode('_:conversation');
 
@@ -244,9 +238,11 @@ scenario(
 
           message2['@type'] = new Set(['Message']);
           message2.temporal = new Date('2026-12-01T00:00:00.000Z').toISOString();
+
+          resultInsideEdit = graph.getSortedPartIdentifiers('_:conversation');
         });
 
-        return graph.getSortedPartIdentifiers('_:conversation');
+        return resultInsideEdit!;
       })
       .then('should return children node identifier in sorted order', (_, outcome) =>
         assert.deepEqual(outcome.flat(), ['_:message-2', '_:message-1'])
