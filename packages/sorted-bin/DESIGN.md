@@ -6,7 +6,7 @@ A high performance sorted list for UI needs.
 
 ```
 class SortedBin<T> {
-  constructor(comparer: (x: T, y: T) => number) {}
+  constructor(compareFn: (x: T, y: T) => number) {}
 
   add(value: T): void; // Insertion sort.
   delete(value: T): boolean;

@@ -49,9 +49,9 @@ function createBinState<T>(): BinState<T> {
 }
 
 class SortedBin<T> {
-  constructor(comparer: (x: T, y: T) => number, init?: SortedBinInit | undefined) {
-    if (typeof comparer !== 'function') {
-      throw new TypeError('"comparer" must be a function');
+  constructor(compareFn: (x: T, y: T) => number, init?: SortedBinInit | undefined) {
+    if (typeof compareFn !== 'function') {
+      throw new TypeError('"compareFn" must be a function');
     }
 
     const maxQuorum = init?.maxQuorum ?? DEFAULT_MAX_QUORUM;
@@ -60,7 +60,7 @@ class SortedBin<T> {
       throw new RangeError('"maxQuorum" must be a positive integer');
     }
 
-    this.#comparer = comparer;
+    this.#compareFn = compareFn;
     this.#maxQuorum = maxQuorum;
     this.#binsView = createReadonlyArrayView(this.#bins);
   }
@@ -69,7 +69,7 @@ class SortedBin<T> {
   readonly #bins: Bin<T>[] = [];
   readonly #binStates: BinState<T>[] = [];
   readonly #binsView: readonly Bin<T>[];
-  readonly #comparer: (x: T, y: T) => number;
+  readonly #compareFn: (x: T, y: T) => number;
   #key: object = createKey();
   readonly #maxQuorum: number;
 
@@ -101,7 +101,7 @@ class SortedBin<T> {
 
     const binState = binStates[binIndex] as BinState<T>;
     const { array } = binState;
-    const index = binarySearch(array.length, index => this.#comparer(value, array[index] as T) < 0);
+    const index = binarySearch(array.length, index => this.#compareFn(value, array[index] as T) < 0);
 
     array.splice(index, 0, value);
     binState.key = createKey();
@@ -114,11 +114,11 @@ class SortedBin<T> {
   /**
    * Deletes the value, returns `true` if the value was found and deleted, otherwise, `false`.
    *
-   * Values are compared by `Object.is()`. Only values compared equal to the value by the comparer are searched.
+   * Values are compared by `Object.is()`. Only values compared equal to the value by `compareFn` are searched.
    */
   delete(value: T): boolean {
     const binStates = this.#binStates;
-    const comparer = this.#comparer;
+    const compareFn = this.#compareFn;
 
     // Find the first bin which its last value is equal to or greater than the value.
     for (
@@ -130,7 +130,7 @@ class SortedBin<T> {
       const { array } = binState;
 
       for (
-        let index = binarySearch(array.length, index => comparer(value, array[index] as T) <= 0);
+        let index = binarySearch(array.length, index => compareFn(value, array[index] as T) <= 0);
         index < array.length;
         index++
       ) {
@@ -148,7 +148,7 @@ class SortedBin<T> {
           this.#key = createKey();
 
           return true;
-        } else if (comparer(value, current) !== 0) {
+        } else if (compareFn(value, current) !== 0) {
           return false;
         }
       }
@@ -165,7 +165,7 @@ class SortedBin<T> {
   #compareLast(value: T, binIndex: number): number {
     const { array } = this.#binStates[binIndex] as BinState<T>;
 
-    return this.#comparer(value, array[array.length - 1] as T);
+    return this.#compareFn(value, array[array.length - 1] as T);
   }
 
   /** Splits the overflowing bin into 2 bins of similar size, the first bin takes the extra value if any. */

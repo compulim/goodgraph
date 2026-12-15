@@ -184,10 +184,10 @@ scenario(
 );
 
 scenario(
-  'Comparer throwing',
+  'compareFn throwing',
   bdd => {
     bdd
-      .given('a sorted bin which comparer throws on 999', () => {
+      .given('a sorted bin which compareFn throws on 999', () => {
         const sortedBin = new SortedBin<number>((x, y) => {
           if (x === 999 || y === 999) {
             throw new Error('Artificial');
