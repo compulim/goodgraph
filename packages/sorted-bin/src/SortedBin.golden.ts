@@ -62,6 +62,9 @@ scenario(
         ])
       )
       .and('should change the key', (sortedBin, { key }) => assert.notEqual(sortedBin.key, key))
+      .and('should change the key of the parent, same as the key', (sortedBin, { key }) =>
+        assert.notEqual(getKey(sortedBin.values()), key)
+      )
       .and('should only change the key of the second bin', (sortedBin, { binKeys }) =>
         assert.deepEqual(
           sortedBin.values().map((bin, index) => getKey(bin) === binKeys[index]),
@@ -77,6 +80,9 @@ scenario(
         ])
       )
       .and('should change the key', (sortedBin, { key }) => assert.notEqual(sortedBin.key, key))
+      .and('should change the key of the parent, same as the key', (sortedBin, { key }) =>
+        assert.notEqual(getKey(sortedBin.values()), key)
+      )
       .and('should only change the key of the second bin', (sortedBin, { binKeys }) =>
         assert.deepEqual(
           sortedBin.values().map((bin, index) => getKey(bin) === binKeys[index]),

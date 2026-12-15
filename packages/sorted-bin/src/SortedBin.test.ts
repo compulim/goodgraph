@@ -258,9 +258,11 @@ scenario(
       .when('values are randomly added and deleted', ({ random, reference, sortedBin }) => {
         const keys = new Set<object>();
         let numKeyUnchanged = 0;
+        let numBinChangedWithoutKeyChange = 0;
 
         for (let index = 0; index < 2_000; index++) {
           const key = sortedBin.key;
+          const binKeys = sortedBin.values().map(bin => getKey(bin));
 
           if (reference.length && random() < 0.4) {
             const [item] = reference.splice(Math.floor(random() * reference.length), 1) as [Item];
@@ -276,7 +278,12 @@ scenario(
             sortedBin.add(item);
           }
 
+          const nextBinKeys = sortedBin.values().map(bin => getKey(bin));
+          const isBinChanged =
+            nextBinKeys.length !== binKeys.length || nextBinKeys.some((binKey, index) => binKey !== binKeys[index]);
+
           sortedBin.key === key && numKeyUnchanged++;
+          isBinChanged && sortedBin.key === key && numBinChangedWithoutKeyChange++;
           keys.add(sortedBin.key);
 
           expect(flatten(sortedBin)).toEqual(reference);
@@ -287,12 +294,15 @@ scenario(
           }
         }
 
-        return { keys, numKeyUnchanged };
+        return { keys, numBinChangedWithoutKeyChange, numKeyUnchanged };
       })
       .then('should change key on every operation', (_, { keys, numKeyUnchanged }) => {
         expect(numKeyUnchanged).toBe(0);
         expect(keys.size).toBe(2_000);
-      });
+      })
+      .and('should change key whenever any bin is changed', (_, { numBinChangedWithoutKeyChange }) =>
+        expect(numBinChangedWithoutKeyChange).toBe(0)
+      );
   },
   facility
 );

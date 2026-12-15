@@ -85,7 +85,7 @@ class SortedBin<T> {
       binState.array.push(value);
       binStates.push(binState);
       this.#bins.push(binState.view);
-      this.#key = createKey();
+      this.#rotateKey(binState);
 
       return;
     }
@@ -101,11 +101,10 @@ class SortedBin<T> {
     const index = binarySearch(array.length, index => this.#compareFn(value, array[index] as T) < 0);
 
     array.splice(index, 0, value);
-    binState.key = createKey();
 
     array.length > this.#maxQuorum && this.#split(binIndex);
 
-    this.#key = createKey();
+    this.#rotateKey(binState);
   }
 
   /**
@@ -135,14 +134,13 @@ class SortedBin<T> {
 
         if (Object.is(current, value)) {
           array.splice(index, 1);
-          binState.key = createKey();
 
           if (!array.length) {
             binStates.splice(binIndex, 1);
             this.#bins.splice(binIndex, 1);
           }
 
-          this.#key = createKey();
+          this.#rotateKey(binState);
 
           return true;
         } else if (compareFn(value, current) !== 0) {
@@ -167,6 +165,12 @@ class SortedBin<T> {
     const { array } = this.#binStates[binIndex] as BinState<T>;
 
     return this.#compareFn(value, array[array.length - 1] as T);
+  }
+
+  /** Rotates the key of the changed bin, and the key of its parent, i.e. this sorted bin. */
+  #rotateKey(binState: BinState<T>): void {
+    binState.key = createKey();
+    this.#key = createKey();
   }
 
   /** Splits the overflowing bin into 2 bins of similar size, the first bin takes the extra value if any. */
