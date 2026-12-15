@@ -306,3 +306,62 @@ scenario(
   },
   facility
 );
+
+scenario(
+  'SortedBin with mapper',
+  bdd => {
+    bdd
+      .given('a sorted bin with a mapper and max quorum of 2', () => {
+        const items: Item[] = [
+          { id: 'a', order: 1 },
+          { id: 'b', order: 2 },
+          { id: 'c', order: 3 },
+          { id: 'd', order: 2 }
+        ];
+
+        return {
+          items,
+          sortedBin: new SortedBin<Item, string>(compareItem, { mapper: ({ id }) => id, maxQuorum: 2 })
+        };
+      })
+      .when('items are added', ({ items, sortedBin }) => {
+        for (const item of items) {
+          sortedBin.add(item);
+        }
+      })
+      .then('should split bins with mapped values', ({ sortedBin }) =>
+        expect(sortedBin.values()).toEqual([
+          ['a', 'b'],
+          ['d', 'c']
+        ])
+      )
+      .when('an item is deleted', ({ items, sortedBin }) => sortedBin.delete(items[1] as Item))
+      .then('should return true', (_, outcome) => expect(outcome).toBe(true))
+      .and('should delete the mapped value', ({ sortedBin }) => expect(sortedBin.values()).toEqual([['a'], ['d', 'c']]))
+      .when('a mapped value is deleted', ({ sortedBin }) => (sortedBin as unknown as SortedBin<unknown>).delete('a'))
+      .then('should return false', (_, outcome) => expect(outcome).toBe(false));
+
+    bdd
+      .given('a sorted bin with a throwing mapper', () => {
+        const sortedBin = new SortedBin<number>(compareNumber, {
+          mapper: () => {
+            throw new Error('Artificial');
+          }
+        });
+
+        return { key: sortedBin.key, sortedBin };
+      })
+      .when('a value is added', ({ sortedBin }) => catchError(() => sortedBin.add(1)))
+      .then('should throw', (_, error) => expect(error).toEqual(new Error('Artificial')))
+      .and('should not add the value', ({ sortedBin }) => expect(sortedBin.values()).toEqual([]))
+      .and('should not change the key', ({ key, sortedBin }) => expect(sortedBin.key).toBe(key));
+
+    bdd
+      .given('a mapper which is not a function', () => 1)
+      .when('a sorted bin is constructed', mapper =>
+        catchError(() => new SortedBin<number>(compareNumber, { mapper: mapper as unknown as () => number }))
+      )
+      .then('should throw TypeError', (_, error) => expect(error).toBeInstanceOf(TypeError));
+  },
+  facility
+);
