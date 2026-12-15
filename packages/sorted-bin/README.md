@@ -27,3 +27,7 @@ sortedBin.key; // A new object is returned after any value is added or deleted.
 - Values compared equal are kept in the order they were added
 - `delete()` uses `Object.is()` and only searches values compared equal to the value, do not mutate the sort key of an added value; delete it, mutate, then add it back
 - Arrays returned by `values()` are live views; modifying them throws `TypeError`
+
+## Benchmark
+
+Run `npm run benchmark -w packages/sorted-bin` from the repository root. Set `BENCHMARK_DURATION_MS` and `BENCHMARK_SIZES` (comma-separated) environment variables to customize.
