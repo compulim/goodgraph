@@ -2,7 +2,7 @@ import { scenario } from '@testduet/given-when-then';
 import { expect } from 'expect';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { getKey } from './getKey.ts';
-import { SortedBin, type SortedBinInit, type SortedBinInitWithMapper } from './SortedBin.ts';
+import { SortedBin, type SortedBinInit } from './SortedBin.ts';
 
 const facility = { afterEach, beforeEach, describe, it };
 
@@ -363,7 +363,7 @@ scenario(
           () =>
             new SortedBin<number, number>(compareNumber, {
               mapper
-            } as unknown as SortedBinInitWithMapper<number, number>)
+            } as unknown as SortedBinInit & { mapper: (value: number) => number })
         )
       )
       .then('should throw TypeError', (_, error) => expect(error).toBeInstanceOf(TypeError));
@@ -398,6 +398,21 @@ scenario(
         const values: readonly (readonly string[])[] = sortedBin.values();
 
         expect(values).toEqual([]);
+      });
+
+    bdd
+      .given('an init with mapper in a variable', () => ({ maxQuorum: 2, mapper: (item: Item): string => item.id }))
+      .when('a sorted bin is constructed with the variable', init => {
+        const sortedBin = new SortedBin(compareItem, init);
+
+        sortedBin.add({ id: 'a', order: 1 });
+
+        return sortedBin;
+      })
+      .then('should infer the mapped type', (_, sortedBin) => {
+        const values: readonly (readonly string[])[] = sortedBin.values();
+
+        expect(values).toEqual([['a']]);
       });
 
     bdd

@@ -6,14 +6,13 @@ A high performance sorted list for UI needs.
 
 ```
 type SortedBinInit = { maxQuorum?: number };
-type SortedBinInitWithMapper<T, U> = SortedBinInit & { mapper: (value: T) => U };
 
 class SortedBin<T, U = T> {
   // Without mapper, `values()` returns `T`.
   constructor<T>(compareFn: (x: T, y: T) => number, init?: SortedBinInit): SortedBin<T>;
 
   // With mapper, `values()` returns `U`. Mapper is required when `U` is specified.
-  constructor<T, U>(compareFn: (x: T, y: T) => number, init: SortedBinInitWithMapper<T, U>): SortedBin<T, U>;
+  constructor<T, U>(compareFn: (x: T, y: T) => number, init: SortedBinInit & { mapper: (value: T) => U }): SortedBin<T, U>;
 
   add(value: T): void; // Insertion sort.
   delete(value: T): boolean;
