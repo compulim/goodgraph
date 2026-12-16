@@ -45,6 +45,7 @@ The rule is:
     - `undefined`/`function` object will be thrown, as-if `JSON.parse(JSON.stringify(undefined))`
 - No properties other than `@type` and `@value`
 - On clone, every property is read at most once (getter are called at most once)
+- Similar to other property value types, when `edit()` failed, it should be rolled back
 
 Special rules diverge from the original `JSON.parse(JSON.stringify(value))` logic:
 
