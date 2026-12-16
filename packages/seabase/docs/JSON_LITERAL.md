@@ -43,6 +43,7 @@ The rule is:
     - Array: `undefined`/`function` value will become `null`
     - Array: hole in sparse array will become `null`
     - `undefined`/`function` object will be thrown, as-if `JSON.parse(JSON.stringify(undefined))`
+  - tl;dr the content of the blob is opaque to graph, outside of the JSON serializable rule, we do not further process it
 - No properties other than `@type` and `@value`
 - On clone, every property is read at most once (getter are called at most once)
 - Similar to other property value types, when `edit()` failed, it should be rolled back
