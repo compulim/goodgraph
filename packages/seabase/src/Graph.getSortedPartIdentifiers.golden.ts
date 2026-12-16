@@ -553,7 +553,7 @@ scenario(
 scenario(
   'setting "temporal" property with same numeric value',
   bdd => {
-    bdd
+    const setup = bdd
       .given('a graph and a controller', () => createGraph())
       .and('populated with a parent node with 2 children with Unix epoch', precondition => {
         precondition.controller.edit(({ insertNode }) => {
@@ -575,7 +575,9 @@ scenario(
         });
 
         return precondition;
-      })
+      });
+
+    setup
       .when('the "temporal" property of the first node is removed', precondition => {
         precondition.controller.edit(() => {
           precondition.graph.queryByIdentifier('_:message-1')!.temporal = undefined; // Removed, treat as 0.
@@ -585,13 +587,7 @@ scenario(
       })
       .then('should kept same order', (_, outcome) => assert.deepEqual(outcome.flat(), ['_:message-1', '_:message-2']));
 
-    bdd
-      .given('a graph and a controller', () => createGraph())
-      .and('populated with a parent node with 2 children', precondition => {
-        populateConversation(precondition.controller);
-
-        return precondition;
-      })
+    setup
       .when('the "temporal" property of the second node is removed', precondition => {
         precondition.controller.edit(() => {
           precondition.graph.queryByIdentifier('_:message-2')!.temporal = undefined; // Removed, treat as 0.
