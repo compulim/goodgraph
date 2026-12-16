@@ -46,7 +46,37 @@ scenario(
         ['a date', () => ({ value: new Date('2000-01-02T03:04:05.678Z') })],
         ['a Map and a Set', () => ({ value: [new Map([['a', 1]]), new Set([1])] })],
         ['an object with toJSON() returning an object', () => ({ value: { toJSON: () => ({ value: [1] }) } })],
-        ['an object with non-function toJSON', () => ({ value: { toJSON: 1 } })]
+        ['an object with non-function toJSON', () => ({ value: { toJSON: 1 } })],
+        [
+          'an object with toJSON() returning an object with "toJSON" property',
+          () => ({ value: { toJSON: () => ({ nested: 'kept', toJSON: 42 }) } })
+        ],
+        [
+          'primitive wrapper objects with overridden valueOf() and toString()',
+          () => ({
+            value: [
+              // eslint-disable-next-line no-new-wrappers
+              Object.assign(new Number(1), { valueOf: () => 2 }),
+              // eslint-disable-next-line no-new-wrappers
+              Object.assign(new String('a'), { toString: () => 'b' }),
+              // eslint-disable-next-line no-new-wrappers
+              Object.assign(new Boolean(false), { valueOf: () => true })
+            ]
+          })
+        ],
+        [
+          'primitive wrapper objects with Object.prototype',
+          () => ({
+            value: [
+              // eslint-disable-next-line no-new-wrappers
+              Object.setPrototypeOf(new Number(1), Object.prototype),
+              // eslint-disable-next-line no-new-wrappers
+              Object.setPrototypeOf(new String('a'), Object.prototype),
+              // eslint-disable-next-line no-new-wrappers
+              Object.setPrototypeOf(new Boolean(true), Object.prototype)
+            ]
+          })
+        ]
       ])
 
       .then('should behave like JSON.parse(JSON.stringify())', (_, { value }) =>
@@ -136,6 +166,13 @@ scenario(
         ['a symbol', () => ({ message: 'Value must be JSON-serializable', value: Symbol('x') })],
         ['a BigInt', () => ({ message: 'Cannot clone BigInt as JSON', value: { value: BigInt(1) } })],
         ['a BigInt object', () => ({ message: 'Cannot clone BigInt as JSON', value: [Object(BigInt(1))] })],
+        [
+          'a BigInt object with Object.prototype',
+          () => ({
+            message: 'Cannot clone BigInt as JSON',
+            value: [Object.setPrototypeOf(Object(BigInt(1)), Object.prototype)]
+          })
+        ],
         [
           'a circular object',
           () => {
