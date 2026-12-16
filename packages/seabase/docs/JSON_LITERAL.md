@@ -77,8 +77,8 @@ controller.edit(() => {
   })];
 });
 
-assert.deepEqual(message.complexValue[0]!.['@value'], { one: 1, two: 2, three: 3 });
-assert.equal(message.primitiveValue[0]!.['@value'], true);
+assert.deepEqual(message.complexValue[0]!['@value'], { one: 1, two: 2, three: 3 });
+assert.equal(message.primitiveValue[0]!['@value'], true);
 
 // Cloned/frozen, post-edit(), they become different object.
 assert.notEqual(complexValueInsideEdit, message.complexValue);
@@ -99,7 +99,7 @@ controller.edit(() => {
   }];
 });
 
-assert.deepEqual(message.complexValue[0]!.['@value'], {}); // Same as JSON.parse(JSON.stringify())
+assert.deepEqual(message.complexValue[0]!['@value'], {}); // Same as JSON.parse(JSON.stringify())
 ```
 
 ### Non-graceful
@@ -135,7 +135,7 @@ controller.edit(() => {
   }];
 });
 
-assert.deepEqual(message.complexValue[0]!.['@value'], {}); // Same as JSON.parse(JSON.stringify(new SomeClass()))
+assert.deepEqual(message.complexValue[0]!['@value'], {}); // Same as JSON.parse(JSON.stringify(new SomeClass()))
 ```
 
 ### `toJSON()`
@@ -156,7 +156,7 @@ controller.edit(() => {
   }];
 });
 
-assert.deepEqual(message.complexValue[0]!.['@value'], 'Hello, World!'); // Same as JSON.parse(JSON.stringify(new SomeClass()))
+assert.deepEqual(message.complexValue[0]!['@value'], 'Hello, World!'); // Same as JSON.parse(JSON.stringify(new SomeClass()))
 ```
 
 ## Modify before `edit()` end
@@ -172,18 +172,18 @@ controller.edit(() => {
 
   message.complexValue = [{
     '@type': '@json',
-    '@value': { ...message.complexValue[0]!.['@value'], ten: 10 }
+    '@value': { ...message.complexValue[0]!['@value'], ten: 10 }
   }];
 });
 
 const prevCommittedPropertyValue = message.complexValue;
 const prevCommittedComplexValue = message.complexValue[0]!;
 
-assert.deepEqual(message.complexValue[0]!.['@value'], { one: 1, two: 2, three: 3, ten: 10 });
+assert.deepEqual(message.complexValue[0]!['@value'], { one: 1, two: 2, three: 3, ten: 10 });
 
 controller.edit(() => {
   try {
-    message.complexValue[0]!.['@value'] = {};
+    message.complexValue[0]!['@value'] = {};
   } catch {
     // Modify after `edit()` will throw TypeError since the whole JSON literal under `complexValue` is frozen.
   }
@@ -194,7 +194,7 @@ controller.edit(() => {
   }; // This is okay, the whole JSON literal is being replaced.
 });
 
-assert.deepEqual(message.complexValue[0]!.['@value'], null);
+assert.deepEqual(message.complexValue[0]!['@value'], null);
 
 assert.equal(message.complexValue, prevCommittedPropertyValue);
 assert.notEqual(message.complexValue[0], prevCommittedComplexValue);
@@ -236,7 +236,7 @@ controller.edit(() => {
   message.complexValue = [{ '@type': '@json', '@value': { one: { value: 1 }, two: { value: 2 } } }];
 });
 
-const prevValue = message.complexValue[0]!.['@value']!;
+const prevValue = message.complexValue[0]!['@value']!;
 
 assert.deepEqual(prevValue, { one: { value: 1 }, two: { value: 2 } });
 
@@ -244,7 +244,7 @@ controller.edit(() => {
   message.complexValue = [{ '@type': '@json', '@value': { ...prevValue, three: { value: 3 } } }];
 });
 
-const value = message.complexValue[0]!.['@value']!;
+const value = message.complexValue[0]!['@value']!;
 
 // When the JSON literal is changed, everything down the tree is being cloned again.
 assert.notEqual(prevValue.one, value.one);
