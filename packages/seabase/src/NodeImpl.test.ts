@@ -39,7 +39,8 @@ function createOwner() {
     }),
     locked: true,
     onAdd: mock.fn((_node: NodeImpl, _key: LinkPropertyKey, _value: NodeIdentifier): void => {}),
-    onDelete: mock.fn((_node: NodeImpl, _key: LinkPropertyKey, _value: NodeIdentifier): void => {})
+    onDelete: mock.fn((_node: NodeImpl, _key: LinkPropertyKey, _value: NodeIdentifier): void => {}),
+    onTemporalChange: mock.fn((_node: NodeImpl): void => {})
   };
 
   return owner;
@@ -87,7 +88,7 @@ function edit(node: NodeImpl, fn: () => void): void {
 /** Creates a node, edits it, then checkpoints it, calls to the owner are reset. */
 function createCheckpointedNode(fn: (node: NodeImpl) => void, atId?: NodeIdentifier): NodeImpl {
   const node = createNode(atId);
-  const { beforeWrite, onAdd, onDelete } = ownerOf(node);
+  const { beforeWrite, onAdd, onDelete, onTemporalChange } = ownerOf(node);
 
   edit(node, () => fn(node));
   nodeCommit(node, UndoableSymbol.checkpoint);
@@ -95,6 +96,7 @@ function createCheckpointedNode(fn: (node: NodeImpl) => void, atId?: NodeIdentif
   beforeWrite.mock.resetCalls();
   onAdd.mock.resetCalls();
   onDelete.mock.resetCalls();
+  onTemporalChange.mock.resetCalls();
 
   return node;
 }
@@ -1099,6 +1101,62 @@ scenario(
       .when('"temporal" is set to undefined', node => edit(node, () => (node.temporal = undefined)))
 
       .then('should remove', node => expect('temporal' in node).toBe(false));
+  },
+  facility
+);
+
+scenario(
+  'NodeImpl "temporal" changes are notified to the owner',
+  bdd => {
+    bdd
+      .given('a node with "temporal"', () =>
+        createCheckpointedNode(node => {
+          node.temporal = '1970-01-01T00:00:00.000Z';
+        })
+      )
+
+      .when('"temporal" is set to another value', node => {
+        edit(node, () => (node.temporal = '1970-01-02T00:00:00.000Z'));
+
+        return ownerOf(node).onTemporalChange.mock.calls.map(({ arguments: [target] }) => target);
+      })
+
+      .then('should call onTemporalChange() once with the node', (node, targets) => expect(targets).toEqual([node]))
+
+      .when('"temporal" is set to the same value', node => {
+        const { onTemporalChange } = ownerOf(node);
+
+        onTemporalChange.mock.resetCalls();
+        edit(node, () => (node.temporal = '1970-01-02T00:00:00.000Z'));
+
+        return onTemporalChange.mock.callCount();
+      })
+
+      .then('should not call onTemporalChange()', (_, callCount) => expect(callCount).toBe(0))
+
+      .when('"temporal" is set to undefined', node => {
+        const { onTemporalChange } = ownerOf(node);
+
+        onTemporalChange.mock.resetCalls();
+        edit(node, () => (node.temporal = undefined));
+
+        return onTemporalChange.mock.callCount();
+      })
+
+      .then('should call onTemporalChange() once', (_, callCount) => expect(callCount).toBe(1))
+
+      .when('changes are discarded', node => {
+        const { onTemporalChange } = ownerOf(node);
+
+        onTemporalChange.mock.resetCalls();
+        edit(node, () => (node.temporal = '1970-01-03T00:00:00.000Z'));
+        onTemporalChange.mock.resetCalls();
+        nodeCommit(node, UndoableSymbol.restore);
+
+        return onTemporalChange.mock.callCount();
+      })
+
+      .then('should not call onTemporalChange()', (_, callCount) => expect(callCount).toBe(0));
   },
   facility
 );

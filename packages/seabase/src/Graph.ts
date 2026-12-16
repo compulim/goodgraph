@@ -1,5 +1,6 @@
+import { SortedBin } from '@compulim/sorted-bin';
 import { Symbol as UndoableSymbol, UndoableUnorderedMap } from '@compulim/undoability';
-import { boolean, literal, object, optional, parse, type InferOutput } from 'valibot';
+import { boolean, literal, object, optional, parse, type InferInput } from 'valibot';
 import assertAtIdNotUsed from './assertion/immediate/assertAtIdNotUsed.ts';
 import assertAtTypeNotEmpty from './assertion/postEdit/assertAtTypeNotEmpty.ts';
 import assertNotSelfReferenced from './assertion/postEdit/assertNotSelfReferenced.ts';
@@ -18,7 +19,7 @@ import {
   type NodeOwner,
   type PartPropertyKey
 } from './NodeImpl.ts';
-import { EMPTY_ITERATOR, EMPTY_SET } from './noOp.ts';
+import { EMPTY_ARRAY, EMPTY_SET } from './noOp.ts';
 import { nodeIdentifierSchema, type NodeIdentifier } from './schema/NodeIdentifier.ts';
 import allIdenitifers from './schema/private/allIdentifiers.ts';
 
@@ -58,11 +59,42 @@ type GraphUnderlyingSource = {
   start(controller: GraphController): void;
 };
 
+/** Element of the sorted list of children, immutable, it is replaced when "temporal" of the child is changed. */
+type SortedPart = {
+  readonly '@id': NodeIdentifier;
+  /** Tie-breaker of children with same "temporal", so the order is restored exactly on rollback. */
+  readonly sequence: number;
+  /** "temporal" of the child as number, `0` if absent or invalid. */
+  readonly temporalNumber: number;
+};
+
+/**
+ * Children of a node ("hasPart"), sorted by their "temporal" property.
+ *
+ * Both ascending and descending lists are kept, so both orders are live views and CPU cheap, at the cost of 2x memory.
+ */
+type SortedParts = {
+  readonly ascending: SortedBin<SortedPart, NodeIdentifier>;
+  readonly descending: SortedBin<SortedPart, NodeIdentifier>;
+  /** Maps "@id" of the child to the element in the sorted list, so it can be deleted. */
+  readonly parts: Map<NodeIdentifier, SortedPart>;
+};
+
+/** Change made to the sorted list of children, reverted in reverse order on rollback. */
+type SortedPartsJournalEntry = {
+  readonly added: boolean;
+  readonly part: SortedPart;
+  readonly sortedParts: SortedParts;
+};
+
 type GraphEntry = {
   readonly node: NodeImpl;
-  // Pre-sorted child IDs. Do insertion sort when a new child is being owned and sort by its "temporal" property.
-  // TODO: Consider using a jump list for quick searching. If jump list is desirable, then build an OM for that.
-  sortedPartIds?: readonly NodeIdentifier[] | undefined;
+  /**
+   * Children ("hasPart") sorted by their "temporal" property, lazily created.
+   *
+   * It is updated immediately when "hasPart" of the node, or "temporal" of its children is changed.
+   */
+  sortedParts?: SortedParts | undefined;
 };
 
 /** A part referenced before the referenced node exists, the referenced node could be inserted later in the same transaction. */
@@ -95,6 +127,8 @@ type TransactionState = {
    * They are housekept and asserted when the transactor returns, then checkpointed on success or restored on failure.
    */
   readonly dirtyNodes: Set<NodeImpl>;
+  /** Changes made to sorted lists of children during this transaction, reverted in reverse order on rollback. */
+  readonly sortedPartsJournal: SortedPartsJournalEntry[];
 };
 
 const PART_KEYS = Object.freeze(['hasPart', 'isPartOf'] as const);
@@ -129,7 +163,8 @@ class Graph extends EventTarget {
         this.#assertEditing().dirtyNodes.add(node);
       },
       onAdd: (node, key, value) => this.#onLinkChange(node, key, value, true),
-      onDelete: (node, key, value) => this.#onLinkChange(node, key, value, false)
+      onDelete: (node, key, value) => this.#onLinkChange(node, key, value, false),
+      onTemporalChange: node => this.#onTemporalChange(node)
     };
 
     graphSource.start({ edit: transactor => this.#edit(transactor) });
@@ -143,6 +178,8 @@ class Graph extends EventTarget {
    * Deleting a node which is still referenced fails the transaction, it is cheap to check without scanning other nodes.
    */
   #incomingReferenceCounts = new UndoableUnorderedMap<NodeIdentifier, number>();
+  /** Next tie-breaker of sorted lists of children, increasing only, it is not restored on rollback. */
+  #nextSortedPartSequence = 0;
   #nodeOwner: NodeOwner;
   /**
    * Maps "@id" of a node to "@id" of nodes it references via node reference (blank node) of custom properties.
@@ -175,7 +212,8 @@ class Graph extends EventTarget {
       allPendingLinks: new Map(),
       deletedAtIds: new Set(),
       dirtyIdentifiers: new Map(),
-      dirtyNodes: new Set()
+      dirtyNodes: new Set(),
+      sortedPartsJournal: []
     };
 
     // The transaction object could be leaked out of the transactor, it must not work after the transactor returned.
@@ -208,6 +246,14 @@ class Graph extends EventTarget {
     } catch (error) {
       for (const node of state.dirtyNodes) {
         nodeCommit(node, UndoableSymbol.restore);
+      }
+
+      const { sortedPartsJournal } = state;
+
+      for (let index = sortedPartsJournal.length - 1; index >= 0; index--) {
+        const { added, part, sortedParts } = sortedPartsJournal[index] as SortedPartsJournalEntry;
+
+        added ? deleteSortedPart(sortedParts, part) : addSortedPart(sortedParts, part);
       }
 
       this.#identifierAliasMap[UndoableSymbol.restore]();
@@ -313,7 +359,61 @@ class Graph extends EventTarget {
     } else {
       // Auto-inverse: if this node added/removed a child, the child should add/remove this node as a parent, and vice versa.
       added ? this.#linkPart(state, atId, key, value) : this.#unlinkPart(state, atId, key, value);
+
+      // Same as #linkPart()/#unlinkPart(): links are updated first, then the sorted list.
+      key === 'hasPart' && this.#updateSortedPart(state, this.#store.get(atId), value, added);
     }
+  }
+
+  /** Called by node when its "temporal" is changed, moves the node in sorted lists of children of all of its parents. */
+  #onTemporalChange(node: NodeImpl): void {
+    const state = this.#assertEditing();
+    const atId = node['@id'];
+    const temporalNumber = toTemporalNumber(node.temporal);
+
+    // Parents not inserted yet are skipped, the node is added to their sorted list when they are inserted.
+    for (const parentAtId of node.isPartOf ?? EMPTY_SET) {
+      const entry = this.#store.get(parentAtId);
+
+      if (entry && entry.sortedParts?.parts.get(atId)?.temporalNumber !== temporalNumber) {
+        this.#updateSortedPart(state, entry, atId, false);
+        this.#updateSortedPart(state, entry, atId, true);
+      }
+    }
+  }
+
+  /** "@id" of the child was added to or removed from "hasPart" of the parent, updates the sorted list of the parent. */
+  #updateSortedPart(
+    state: TransactionState,
+    entry: GraphEntry | undefined,
+    partId: NodeIdentifier,
+    added: boolean
+  ): void {
+    if (!entry) {
+      throw new Error(`Sorted parts are inconsistent: parent of "${partId}" does not exist`);
+    }
+
+    const sortedParts = (entry.sortedParts ??= createSortedParts());
+    let part = sortedParts.parts.get(partId);
+
+    if (added) {
+      if (part) {
+        throw new Error(`Sorted parts are inconsistent: "${partId}" is already a part of "${entry.node['@id']}"`);
+      }
+
+      // Child could be inserted later in the same transaction, it has no "temporal" when inserted.
+      part = Object.freeze({
+        '@id': partId,
+        sequence: this.#nextSortedPartSequence++,
+        temporalNumber: toTemporalNumber(this.#store.get(partId)?.node.temporal)
+      });
+
+      addSortedPart(sortedParts, part);
+    } else if (!part || !deleteSortedPart(sortedParts, part)) {
+      throw new Error(`Sorted parts are inconsistent: "${partId}" is not a part of "${entry.node['@id']}"`);
+    }
+
+    state.sortedPartsJournal.push({ added, part, sortedParts });
   }
 
   /** When the transactor returns: housekeeps and asserts modified nodes, and asserts all parts and references exist. */
@@ -470,6 +570,7 @@ class Graph extends EventTarget {
       pendingLinks.has(pendingLinkKey) || pendingLinks.set(pendingLinkKey, { key, ownerAtId });
     } else if (nodeAddPart(partEntry.node, INVERSE_PART_KEYS[key], ownerAtId)) {
       state.dirtyNodes.add(partEntry.node);
+      key === 'isPartOf' && this.#updateSortedPart(state, partEntry, ownerAtId, true);
     }
   }
 
@@ -492,6 +593,7 @@ class Graph extends EventTarget {
 
     if (partEntry && nodeDeletePart(partEntry.node, INVERSE_PART_KEYS[key], ownerAtId)) {
       state.dirtyNodes.add(partEntry.node);
+      key === 'isPartOf' && this.#updateSortedPart(state, partEntry, ownerAtId, false);
     }
   }
 
@@ -535,18 +637,37 @@ class Graph extends EventTarget {
   }
 
   /**
-   * Iterates owning nodes of a owner.
+   * Gets "@id" of children ("hasPart") of the node, sorted by their "temporal" property, as a sorted bin (2D array).
    *
-   * @param identifier node identifier of the owning node
-   * @param init
-   * @returns "@id" of owned nodes, sorted
+   * - "temporal" is compared as timestamp, absent or invalid "temporal" is assumed `0`
+   * - Children with same "temporal" are ordered by the time they became a child or their "temporal" was last changed to
+   *   a different timestamp, changing "temporal" to the same timestamp (e.g. absent to `0`) does not change the order
+   * - Inside `edit()`, changes made so far are visible (dirty read)
+   *
+   * The result is a live, read-only view, it reflects subsequent changes, use `getKey()` of `@compulim/sorted-bin` to
+   * check if it is changed.
+   *
+   * @param identifier "@id" or "identifier" of the parent node
+   * @param init `by` must be `"temporal"`, `ascending` defaults to `true`
+   * @returns "@id" of children in sorted order, use `flat()` to get a 1D array. Empty and not live if the node is not found.
    */
-  getSortedPartIdentifiers(identifier: NodeIdentifier, init: GetSortedPartsInit): IterableIterator<NodeIdentifier> {
+  getSortedPartIdentifiers(
+    identifier: NodeIdentifier,
+    init?: GetSortedPartsInit | undefined
+  ): readonly (readonly NodeIdentifier[])[] {
     identifier = parse(nodeIdentifierSchema, identifier);
-    parse(getSortedPartsInitSchema, init);
 
-    // TODO: Handle descending order, cheaply.
-    return this.#queryEntryByIdentifier(identifier)?.sortedPartIds?.values() ?? EMPTY_ITERATOR;
+    const { ascending } = parse(getSortedPartsInitSchema, init ?? DEFAULT_GET_SORTED_PARTS_INIT);
+    const entry = this.#queryEntryByIdentifier(identifier);
+
+    if (!entry) {
+      return EMPTY_ARRAY;
+    }
+
+    // Creates the sorted lists for a parent without children, so the result is live when children are added later.
+    const sortedParts = (entry.sortedParts ??= createSortedParts());
+
+    return (ascending ? sortedParts.ascending : sortedParts.descending).values();
   }
 }
 
@@ -576,6 +697,47 @@ const getSortedPartsInitSchema = object({
   by: literal('temporal')
 });
 
-type GetSortedPartsInit = InferOutput<typeof getSortedPartsInitSchema>;
+type GetSortedPartsInit = InferInput<typeof getSortedPartsInitSchema>;
+
+const DEFAULT_GET_SORTED_PARTS_INIT: GetSortedPartsInit = Object.freeze({ by: 'temporal' });
+
+function compareSortedPartAscending(x: SortedPart, y: SortedPart): number {
+  return x.temporalNumber - y.temporalNumber || x.sequence - y.sequence;
+}
+
+/** Exact reverse of ascending order, including children with same "temporal". */
+function compareSortedPartDescending(x: SortedPart, y: SortedPart): number {
+  return compareSortedPartAscending(y, x);
+}
+
+function mapSortedPart(part: SortedPart): NodeIdentifier {
+  return part['@id'];
+}
+
+function createSortedParts(): SortedParts {
+  return {
+    ascending: new SortedBin(compareSortedPartAscending, { mapper: mapSortedPart }),
+    descending: new SortedBin(compareSortedPartDescending, { mapper: mapSortedPart }),
+    parts: new Map()
+  };
+}
+
+function addSortedPart({ ascending, descending, parts }: SortedParts, part: SortedPart): void {
+  ascending.add(part);
+  descending.add(part);
+  parts.set(part['@id'], part);
+}
+
+/** Returns `true` if the part was found and deleted. */
+function deleteSortedPart({ ascending, descending, parts }: SortedParts, part: SortedPart): boolean {
+  return ascending.delete(part) && descending.delete(part) && parts.delete(part['@id']);
+}
+
+/** Converts "temporal" into number for sorting, absent or invalid "temporal" is `0`. */
+function toTemporalNumber(temporal: string | undefined): number {
+  const temporalNumber = temporal ? Date.parse(temporal) : 0;
+
+  return Number.isNaN(temporalNumber) ? 0 : temporalNumber;
+}
 
 export { Graph, type GraphController, type GraphTransaction, type GraphUnderlyingSource };

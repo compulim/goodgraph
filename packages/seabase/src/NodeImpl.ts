@@ -46,6 +46,8 @@ type NodeOwner = {
   onAdd(node: NodeImpl, key: LinkPropertyKey, value: NodeIdentifier): void;
   /** Called after an identifier is removed from "hasPart", "identifier", or "isPartOf" of the node, not called by friends. */
   onDelete(node: NodeImpl, key: LinkPropertyKey, value: NodeIdentifier): void;
+  /** Called after "temporal" of the node is changed, not called when the value is unchanged or on `commit()`. */
+  onTemporalChange(node: NodeImpl): void;
 };
 
 type SetPropertyInit<T> = {
@@ -433,8 +435,13 @@ class NodeImpl implements Node {
 
     assertTemporalValue(value);
 
+    if (value === this.#temporal) {
+      return;
+    }
+
     // String is immutable, it is safe to share.
     this.#temporal = value;
+    this.#owner.onTemporalChange(this.#proxy);
   }
 
   #assertNotDeleted(): void {

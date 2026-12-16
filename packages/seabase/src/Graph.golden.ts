@@ -242,11 +242,10 @@ scenario(
         graph.getSortedPartIdentifiers('_:parent', { ascending: true, by: 'temporal' })
       )
       .then('should return in sorted order', (_, outcome) =>
-        assert.deepEqual(Array.from(outcome), ['_:child-1', '_:child-2'])
+        assert.deepEqual(outcome.flat(), ['_:child-1', '_:child-2'])
       );
   },
-  // TODO: getSortedPartIdentifiers() is not implemented yet.
-  { ...NodeTest, it: NodeTest.it.todo }
+  NodeTest
 );
 
 scenario(
