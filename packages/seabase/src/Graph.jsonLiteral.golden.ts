@@ -440,9 +440,10 @@ scenario(
       .then('should be the same object inside edit()', (_, { literal, readInsideEdit }) =>
         assert.equal(readInsideEdit, literal)
       )
-      .and('should clone the modified value when edit() ends', ({ graph }) =>
-        assert.deepEqual(getMessage(graph).complexValue[0]!['@value'], { value: 2 })
-      );
+      .and('should clone the modified value when edit() ends', ({ graph }, { literal }) => {
+        assert.deepEqual(getMessage(graph).complexValue[0]!['@value'], { value: 2 });
+        assert.deepEqual(literal['@value'], { value: 3 }); // Modified after edit().
+      });
   },
   NodeTest
 );
