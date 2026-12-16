@@ -640,7 +640,8 @@ class Graph extends EventTarget {
    * Gets "@id" of children ("hasPart") of the node, sorted by their "temporal" property, as a sorted bin (2D array).
    *
    * - "temporal" is compared as timestamp, absent or invalid "temporal" is assumed `0`
-   * - Children with same "temporal" are ordered by the time they became a child or their "temporal" was last changed
+   * - Children with same "temporal" are ordered by the time they became a child or their "temporal" was last changed to
+   *   a different timestamp, changing "temporal" to the same timestamp (e.g. absent to `0`) does not change the order
    * - Inside `edit()`, changes made so far are visible (dirty read)
    *
    * The result is a live, read-only view, it reflects subsequent changes, use `getKey()` of `@compulim/sorted-bin` to

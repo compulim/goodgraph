@@ -10,7 +10,7 @@ In general, children are sorted by insertion sort by the `sorted-bin` package.
 
 Every (parent) node contains a private member of sorted children list (`SortedBin` object). The newly added/removed child nodes are inserted to and removed from the internal list immediately, as `hasPart`/`isPartOf` are auto-inversed immediately.
 
-When the child node is being edited, it need to be removed from the internal list (with previous `temporal` value), and then re-added to the list with a new `temporal` value. The delete must return `true`, otherwise, there is an inconsistency.
+When the child node is being edited, it need to be removed from the internal list (with previous `temporal` value), and then re-added to the list with a new `temporal` value. The delete must return `true`, otherwise, there is an inconsistency. If the new `temporal` is the same timestamp as before (e.g. absent and Unix epoch are both `0`), the child is kept in place.
 
 The element in the list looks like:
 
