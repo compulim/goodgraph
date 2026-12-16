@@ -286,3 +286,87 @@ scenario(
   },
   NodeTest
 );
+
+// A committed JSON literal exposes its constructor, which could be used to construct a branded JSON literal with an
+// unfrozen value. Ownership is trusted by the brand, the forged JSON literal is not cloned, and the caller-owned object
+// could be modified outside of `edit()`.
+scenario(
+  'Forging an owned JSON literal via the constructor of a committed JSON literal',
+  bdd => {
+    bdd
+      .given('a graph with a message', createGraphWithMessage)
+      .and('a JSON literal is committed', ({ controller, graph }) => {
+        controller.edit(() => {
+          getMessage(graph).complexValue = [{ '@type': '@json', '@value': { value: 1 } }];
+        });
+
+        return { controller, graph };
+      })
+      .when('a forged JSON literal is assigned and its caller-owned object is modified', ({ controller, graph }) => {
+        const raw = { value: 1 };
+        const { constructor } = getMessage(graph).complexValue[0] as object;
+        const forged = Reflect.construct(constructor, [raw]);
+
+        controller.edit(() => {
+          getMessage(graph).complexValue = [forged];
+        });
+
+        raw.value = 2;
+
+        return { raw };
+      })
+      .then('should not commit the caller-owned object', ({ graph }, { raw }) =>
+        assert.notEqual(getMessage(graph).complexValue[0]?.['@value'], raw)
+      )
+      .and('should not change the committed value', ({ graph }) =>
+        assert.deepEqual(getMessage(graph).complexValue[0]?.['@value'], { value: 1 })
+      )
+      .and('should commit a frozen value', ({ graph }) =>
+        assert.equal(Object.isFrozen(getMessage(graph).complexValue[0]?.['@value']), true)
+      );
+  },
+  NodeTest
+);
+
+// Same as `JSON.stringify()`, when `toJSON()` returns the original object, its enumerable "toJSON" getter is read twice:
+// once as the hook, once as a property of the returned object (the function is then dropped).
+scenario(
+  'JSON literal with enumerable "toJSON" getter returning the original object',
+  bdd => {
+    bdd
+      .given('a graph with a message', createGraphWithMessage)
+      .when('a JSON literal with "toJSON" getter is assigned', ({ controller, graph }) => {
+        function createValue(): { readonly getReads: () => number; readonly value: object } {
+          let reads = 0;
+          const value = {
+            x: 1,
+            get toJSON() {
+              reads++;
+
+              return () => value;
+            }
+          };
+
+          return { getReads: () => reads, value };
+        }
+
+        const native = createValue();
+        const nativeJSON = JSON.parse(JSON.stringify(native.value));
+        const { getReads, value } = createValue();
+
+        controller.edit(() => {
+          getMessage(graph).complexValue = [{ '@type': '@json', '@value': value }];
+        });
+
+        return { nativeJSON, nativeReads: native.getReads(), reads: getReads() };
+      })
+      .then('should read the "toJSON" getter twice, same as JSON.stringify()', (_, { nativeReads, reads }) => {
+        assert.equal(nativeReads, 2);
+        assert.equal(reads, nativeReads);
+      })
+      .and('should clone as JSON.stringify()', ({ graph }, { nativeJSON }) =>
+        assert.deepEqual(getMessage(graph).complexValue[0]?.['@value'], nativeJSON)
+      );
+  },
+  NodeTest
+);

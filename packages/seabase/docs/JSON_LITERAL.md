@@ -46,6 +46,7 @@ The rule is:
   - tl;dr the content of the blob is opaque to graph, outside of the JSON serializable rule, we do not further process it
 - No properties other than `@type` and `@value`
 - On clone, every property is read at most once (getter are called at most once)
+  - Except an enumerable `toJSON` getter where `toJSON()` returns the original object, it is read twice (once as the hook, once as a property), same as `JSON.stringify()`
 - Similar to other property value types, when `edit()` failed, it should be rolled back
 
 Special rules diverge from the original `JSON.parse(JSON.stringify(value))` logic:
@@ -70,16 +71,20 @@ let complexValueInsideEdit;
 let primitiveValueInsideEdit;
 
 controller.edit(() => {
-  message.complexValue = [(complexValueInsideEdit = {
-    '@type': '@json',
-    '@value': { one: 1, two: 2, three: 3 }
-  })];
+  message.complexValue = [
+    (complexValueInsideEdit = {
+      '@type': '@json',
+      '@value': { one: 1, two: 2, three: 3 }
+    })
+  ];
 
-  message.primitiveValue = [(primitiveValueInsideEdit = {
-    '@type': '@json',
-    '@value': true
-    // No extra properties are allowed.
-  })];
+  message.primitiveValue = [
+    (primitiveValueInsideEdit = {
+      '@type': '@json',
+      '@value': true
+      // No extra properties are allowed.
+    })
+  ];
 });
 
 assert.deepEqual(message.complexValue[0]!['@value'], { one: 1, two: 2, three: 3 });
@@ -98,10 +103,12 @@ assert.notEqual(primitiveValueInsideEdit, message.primitiveValue);
 const message = graph.queryByIdentifier('_:message-1')!;
 
 controller.edit(() => {
-  message.complexValue = [{
-    '@type': '@json',
-    '@value': { fn: function () {} }
-  }];
+  message.complexValue = [
+    {
+      '@type': '@json',
+      '@value': { fn: function () {} }
+    }
+  ];
 });
 
 assert.deepEqual(message.complexValue[0]!['@value'], {}); // Same as JSON.parse(JSON.stringify())
@@ -134,10 +141,12 @@ class SomeClass {}
 const message = graph.queryByIdentifier('_:message-1')!;
 
 controller.edit(() => {
-  message.complexValue = [{
-    '@type': '@json',
-    '@value': new SomeClass()
-  }];
+  message.complexValue = [
+    {
+      '@type': '@json',
+      '@value': new SomeClass()
+    }
+  ];
 });
 
 assert.deepEqual(message.complexValue[0]!['@value'], {}); // Same as JSON.parse(JSON.stringify(new SomeClass()))
@@ -155,10 +164,12 @@ class SomeClass {
 const message = graph.queryByIdentifier('_:message-1')!;
 
 controller.edit(() => {
-  message.complexValue = [{
-    '@type': '@json',
-    '@value': new SomeClass()
-  }];
+  message.complexValue = [
+    {
+      '@type': '@json',
+      '@value': new SomeClass()
+    }
+  ];
 });
 
 assert.deepEqual(message.complexValue[0]!['@value'], 'Hello, World!'); // Same as JSON.parse(JSON.stringify(new SomeClass()))
@@ -170,15 +181,19 @@ assert.deepEqual(message.complexValue[0]!['@value'], 'Hello, World!'); // Same a
 const message = graph.queryByIdentifier('_:message-1')!;
 
 controller.edit(() => {
-  message.complexValue = [{
-    '@type': '@json',
-    '@value': { one: 1, two: 2, three: 3 }
-  }];
+  message.complexValue = [
+    {
+      '@type': '@json',
+      '@value': { one: 1, two: 2, three: 3 }
+    }
+  ];
 
-  message.complexValue = [{
-    '@type': '@json',
-    '@value': { ...message.complexValue[0]!['@value'], ten: 10 }
-  }];
+  message.complexValue = [
+    {
+      '@type': '@json',
+      '@value': { ...message.complexValue[0]!['@value'], ten: 10 }
+    }
+  ];
 });
 
 const prevCommittedPropertyValue = message.complexValue;
