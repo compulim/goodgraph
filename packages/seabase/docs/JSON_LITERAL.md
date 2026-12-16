@@ -57,6 +57,8 @@ Special rules diverge from the original `JSON.parse(JSON.stringify(value))` logi
 
 We will clone/freeze when `edit()` ends. However, during the same `edit()`, the JSON literal is not clone/freeze and is free to modify. And validation error will be thrown on post-`edit()` because we can only call getter once.
 
+When `edit()` ends, the graph is considered outside of `edit()`. If `toJSON()` or getters called during cloning try to modify the graph (e.g. setting a property, writing to a custom property array, or calling `insertNode()`/`deleteNode()`), they will throw and the whole `edit()` will be rolled back.
+
 # Golden stories
 
 ## Simple

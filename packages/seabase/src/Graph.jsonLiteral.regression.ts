@@ -124,13 +124,14 @@ scenario(
 );
 
 // When `edit()` ends, JSON literals are cloned one by one, `toJSON()` and getters of a later element could write to the
-// array being cloned. Regardless of the fix (reject the write or clone again), no caller-owned object should be committed.
+// graph, e.g. the array being cloned. The graph is considered outside of `edit()` when it ends, writes should throw and
+// the whole `edit()` should be rolled back, so no caller-owned object is committed.
 scenario(
-  'Writing JSON literals from toJSON() when edit() ends',
+  'Writing to the graph from toJSON() when edit() ends',
   bdd => {
     bdd
       .given('a graph with a message', createGraphWithMessage)
-      .when.oneOf<{ readonly error: unknown; readonly leaked: { value: number } }>([
+      .when.oneOf<{ readonly error: unknown; readonly expectedMessage: string; readonly leaked: { value: number } }>([
         [
           'toJSON() replaces an element already cloned',
           ({ controller, graph }) => {
@@ -154,7 +155,7 @@ scenario(
               })
             );
 
-            return { error, leaked };
+            return { error, expectedMessage: 'Node can only be modified inside edit()', leaked };
           }
         ],
         [
@@ -179,19 +180,69 @@ scenario(
               })
             );
 
-            return { error, leaked };
+            return { error, expectedMessage: 'Node can only be modified inside edit()', leaked };
+          }
+        ],
+        [
+          'toJSON() modifies another property',
+          ({ controller, graph }) => {
+            const leaked = { value: 1 };
+            const error = captureError(() =>
+              controller.edit(() => {
+                getMessage(graph).complexValue = [
+                  {
+                    '@type': '@json',
+                    '@value': {
+                      toJSON() {
+                        getMessage(graph)['otherValue'] = [{ '@type': '@json', '@value': leaked }];
+
+                        return 'first';
+                      }
+                    }
+                  }
+                ];
+              })
+            );
+
+            return { error, expectedMessage: 'Node can only be modified inside edit()', leaked };
+          }
+        ],
+        [
+          'toJSON() inserts a node',
+          ({ controller, graph }) => {
+            const leaked = { value: 1 };
+            const error = captureError(() =>
+              controller.edit(({ insertNode }) => {
+                getMessage(graph).complexValue = [
+                  {
+                    '@type': '@json',
+                    '@value': {
+                      toJSON() {
+                        insertNode('_:message-2');
+
+                        return 'first';
+                      }
+                    }
+                  }
+                ];
+              })
+            );
+
+            return { error, expectedMessage: 'Transaction has already ended', leaked };
           }
         ]
       ])
-      .then('should not commit the caller-owned object', ({ graph }, { leaked }) => {
+      .then('should throw', (_, { error, expectedMessage }) =>
+        assert.equal((error as Error | undefined)?.message, expectedMessage)
+      )
+      .and('should roll back the edit()', ({ graph }) => {
+        assert.equal(getMessage(graph).complexValue, undefined);
+        assert.equal(getMessage(graph)['otherValue'], undefined);
+        assert.equal(graph.queryByIdentifier('_:message-2'), undefined);
+      })
+      .and('should not commit the caller-owned object', ({ graph }, { leaked }) => {
         for (const jsonLiteral of getMessage(graph).complexValue ?? []) {
           assert.notEqual(jsonLiteral['@value'], leaked);
-        }
-      })
-      .and('should commit frozen JSON literals only', ({ graph }) => {
-        for (const jsonLiteral of getMessage(graph).complexValue ?? []) {
-          assert.equal(Object.isFrozen(jsonLiteral), true);
-          assert.equal(Object.isFrozen(jsonLiteral['@value']), true);
         }
       });
   },
