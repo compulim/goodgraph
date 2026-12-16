@@ -25,6 +25,17 @@ scenario(
         ['NaN, Infinity, and -0', () => ({ value: [NaN, Infinity, -Infinity, -0] })],
         // eslint-disable-next-line no-new-wrappers
         ['primitive wrapper objects', () => ({ value: [new Number(1), new String('a'), new Boolean(false)] })],
+        [
+          'objects with other prototypes',
+          () => ({
+            value: [
+              Object.assign(Object.create(null), { one: 1 }),
+              new (class Two {
+                two = 2;
+              })()
+            ]
+          })
+        ],
         // eslint-disable-next-line no-sparse-arrays
         ['an array with holes and unserializable elements', () => ({ value: [1, , undefined, () => {}, Symbol('x')] })],
         [

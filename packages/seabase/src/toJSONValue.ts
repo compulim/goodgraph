@@ -45,7 +45,13 @@ function cloneProperty(key: string, value: unknown, ancestors: Set<object>): JSO
     typeof toJSON === 'function' && (value = toJSON.call(value, key));
   }
 
-  if (typeof value === 'object' && value !== null) {
+  // Probing internal slots throws for non-wrapper objects and is slow, plain arrays and objects are never wrappers.
+  if (
+    typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.getPrototypeOf(value) !== Object.prototype
+  ) {
     value = unwrapPrimitive(value);
   }
 
@@ -95,7 +101,7 @@ function cloneObject(value: object, ancestors: Set<object>, toJSONValue: unknown
       return Object.freeze(result);
     }
 
-    const result: Record<string, JSONValue> = {};
+    const entries: [string, JSONValue][] = [];
 
     // Same as `JSON.stringify()`, only own enumerable string keys are cloned.
     for (const key of Object.keys(value)) {
@@ -106,16 +112,12 @@ function cloneObject(value: object, ancestors: Set<object>, toJSONValue: unknown
           ancestors
         );
 
-        // Defines instead of assigns, setters on `Object.prototype` are never called.
-        typeof propertyValue === 'undefined' ||
-          Object.defineProperty(result, key, {
-            configurable: true,
-            enumerable: true,
-            value: propertyValue,
-            writable: true
-          });
+        typeof propertyValue === 'undefined' || entries.push([key, propertyValue]);
       }
     }
+
+    // Defines instead of assigns, setters on `Object.prototype` are never called.
+    const result: Record<string, JSONValue> = Object.fromEntries(entries);
 
     return Object.freeze(result);
   } finally {
