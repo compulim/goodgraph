@@ -3,9 +3,6 @@ import { type JSONValue } from './schema/JSONLiteral.ts';
 /** Property names which are not cloned, they could be used for prototype pollution. */
 const DANGEROUS_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype']);
 
-/** `Error.stackTraceLimit` is non-standard (V8), it may not exist or be frozen. */
-const V8Error = Error as ErrorConstructor & { stackTraceLimit?: unknown };
-
 /** Value of the "toJSON" property is not read yet. */
 const NOT_READ: unique symbol = Symbol();
 
@@ -23,27 +20,15 @@ function hasInternalSlot(valueOf: (this: unknown) => unknown, value: object): bo
 /** Returns the type of primitive wrapper object (e.g. `new Number(1)` is "number"), or `undefined` if not a wrapper. */
 function getWrapperType(value: object): 'bigint' | 'boolean' | 'number' | 'string' | undefined {
   // Same as `JSON.stringify()`, checks internal slots, prototype or `Symbol.toStringTag` cannot be faked.
-  // Probing throws for non-wrapper objects, capturing stack traces is the most expensive part of it.
-  // No user code is called while probing, so no one would observe the change of `Error.stackTraceLimit`.
-  const { stackTraceLimit } = V8Error;
-  const canDisableStackTrace =
-    typeof stackTraceLimit === 'number' && !!Object.getOwnPropertyDescriptor(V8Error, 'stackTraceLimit')?.writable;
-
-  canDisableStackTrace && (V8Error.stackTraceLimit = 0);
-
-  try {
-    return hasInternalSlot(Number.prototype.valueOf, value)
-      ? 'number'
-      : hasInternalSlot(String.prototype.valueOf, value)
-        ? 'string'
-        : hasInternalSlot(Boolean.prototype.valueOf, value)
-          ? 'boolean'
-          : hasInternalSlot(BigInt.prototype.valueOf, value)
-            ? 'bigint'
-            : undefined;
-  } finally {
-    canDisableStackTrace && (V8Error.stackTraceLimit = stackTraceLimit);
-  }
+  return hasInternalSlot(Number.prototype.valueOf, value)
+    ? 'number'
+    : hasInternalSlot(String.prototype.valueOf, value)
+      ? 'string'
+      : hasInternalSlot(Boolean.prototype.valueOf, value)
+        ? 'boolean'
+        : hasInternalSlot(BigInt.prototype.valueOf, value)
+          ? 'bigint'
+          : undefined;
 }
 
 /** Returns the primitive value of a primitive wrapper object (e.g. `new Number(1)`), or the object itself. */
@@ -89,8 +74,16 @@ function cloneProperty(key: string, value: unknown, ancestors: Set<object>): JSO
     }
   }
 
-  // Arrays are never wrappers.
-  if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+  // Probing internal slots throws for non-wrapper objects and is slow (~4.5 µs per object), plain arrays and objects are
+  // assumed not wrappers.
+  // Diverges from `JSON.stringify()`: wrapper objects with `Object.prototype` (i.e. `Object.setPrototypeOf()`) are cloned
+  // as plain objects, e.g. `Object.setPrototypeOf(new Number(1), Object.prototype)` becomes `{}` instead of `null`.
+  if (
+    typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.getPrototypeOf(value) !== Object.prototype
+  ) {
     value = unwrapPrimitive(value);
   }
 
@@ -178,6 +171,8 @@ function cloneObject(value: object, ancestors: Set<object>, toJSONValue: unknown
  *   symbol) are skipped
  * - holes and unserializable elements of arrays become `null`
  * - dangerous property names (`__proto__`, `constructor`, and `prototype`) are skipped
+ * - primitive wrapper objects with `Object.prototype` (via `Object.setPrototypeOf()`) are cloned as plain objects, unlike
+ *   `JSON.stringify()`, to avoid probing internal slots of every plain object
  *
  * Throws `TypeError` if the value is not serializable (e.g. `undefined`, function, or symbol), contains BigInt, or is
  * circular.

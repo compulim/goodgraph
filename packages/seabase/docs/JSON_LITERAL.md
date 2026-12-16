@@ -51,6 +51,9 @@ The rule is:
 Special rules diverge from the original `JSON.parse(JSON.stringify(value))` logic:
 
 - Object: property named `prototype` will not be cloned, other dangerous property names are also excluded
+- Primitive wrapper object with `Object.prototype` (e.g. `Object.setPrototypeOf(new Number(1), Object.prototype)`) will be cloned as a plain object (`{}`), instead of being unwrapped (`null`) or thrown (`BigInt`)
+  - Detecting a primitive wrapper object requires probing its internal slots, which throws for every non-wrapper object and is too costly (~4.5 µs per object, 9-27x slower than `JSON.parse(JSON.stringify(value))` for object-heavy values)
+  - Thus, plain arrays and objects (with `Object.prototype`) are assumed to be not primitive wrapper objects
 
 We will clone/freeze when `edit()` ends. However, during the same `edit()`, the JSON literal is not clone/freeze and is free to modify. And validation error will be thrown on post-`edit()` because we can only call getter once.
 
