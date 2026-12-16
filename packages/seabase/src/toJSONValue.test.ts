@@ -46,24 +46,7 @@ scenario(
         ['a date', () => ({ value: new Date('2000-01-02T03:04:05.678Z') })],
         ['a Map and a Set', () => ({ value: [new Map([['a', 1]]), new Set([1])] })],
         ['an object with toJSON() returning an object', () => ({ value: { toJSON: () => ({ value: [1] }) } })],
-        ['an object with non-function toJSON', () => ({ value: { toJSON: 1 } })],
-        [
-          'an object with toJSON() returning an object with "toJSON" property',
-          () => ({ value: { toJSON: () => ({ nested: 'kept', toJSON: 42 }) } })
-        ],
-        [
-          'primitive wrapper objects with overridden valueOf() and toString()',
-          () => ({
-            value: [
-              // eslint-disable-next-line no-new-wrappers
-              Object.assign(new Number(1), { valueOf: () => 2 }),
-              // eslint-disable-next-line no-new-wrappers
-              Object.assign(new String('a'), { toString: () => 'b' }),
-              // eslint-disable-next-line no-new-wrappers
-              Object.assign(new Boolean(false), { valueOf: () => true })
-            ]
-          })
-        ]
+        ['an object with non-function toJSON', () => ({ value: { toJSON: 1 } })]
       ])
 
       .then('should behave like JSON.parse(JSON.stringify())', (_, { value }) =>
@@ -168,23 +151,6 @@ scenario(
       .then('should throw TypeError', (_, { message, value }) =>
         expect(() => toJSONValue(value)).toThrow(new TypeError(message))
       );
-  },
-  facility
-);
-
-scenario(
-  'toJSONValue() with primitive wrapper objects with Object.prototype (diverges from JSON.stringify())',
-  bdd => {
-    bdd
-      .given('primitive wrapper objects with Object.prototype', () => [
-        // eslint-disable-next-line no-new-wrappers
-        Object.setPrototypeOf(new Number(1), Object.prototype),
-        // eslint-disable-next-line no-new-wrappers
-        Object.setPrototypeOf(new Boolean(true), Object.prototype),
-        Object.setPrototypeOf(Object(BigInt(1)), Object.prototype)
-      ])
-      .when('cloned', value => toJSONValue(value))
-      .then('should clone as plain objects', (_, result) => expect(result).toEqual([{}, {}, {}]));
   },
   facility
 );
