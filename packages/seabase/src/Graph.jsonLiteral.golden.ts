@@ -729,3 +729,78 @@ scenario(
   },
   NodeTest
 );
+
+// When `edit()` ends, JSON literals are cloned one by one, `toJSON()` and getters of a later element could write to the
+// array being cloned. Regardless of the fix (reject the write or clone again), no caller-owned object should be committed.
+scenario(
+  'Writing JSON literals from toJSON() when edit() ends',
+  bdd => {
+    bdd
+      .given('a graph with a message', createGraphWithMessage)
+      .when.oneOf<{ readonly error: unknown; readonly leaked: { value: number } }>([
+        [
+          'toJSON() replaces an element already cloned',
+          ({ controller, graph }) => {
+            const leaked = { value: 1 };
+            const error = captureError(() =>
+              controller.edit(() => {
+                getMessage(graph).complexValue = [
+                  { '@type': '@json', '@value': 'first' },
+                  {
+                    '@type': '@json',
+                    '@value': {
+                      toJSON() {
+                        // Index 0 is already cloned when this is called.
+                        getMessage(graph).complexValue[0] = { '@type': '@json', '@value': leaked };
+
+                        return 'second';
+                      }
+                    }
+                  }
+                ];
+              })
+            );
+
+            return { error, leaked };
+          }
+        ],
+        [
+          'toJSON() appends an element beyond the length being cloned',
+          ({ controller, graph }) => {
+            const leaked = { value: 1 };
+            const error = captureError(() =>
+              controller.edit(() => {
+                getMessage(graph).complexValue = [
+                  {
+                    '@type': '@json',
+                    '@value': {
+                      toJSON() {
+                        // Length of 1 is captured before this is called.
+                        getMessage(graph).complexValue.push({ '@type': '@json', '@value': leaked });
+
+                        return 'first';
+                      }
+                    }
+                  }
+                ];
+              })
+            );
+
+            return { error, leaked };
+          }
+        ]
+      ])
+      .then('should not commit the caller-owned object', ({ graph }, { leaked }) => {
+        for (const jsonLiteral of getMessage(graph).complexValue ?? []) {
+          assert.notEqual(jsonLiteral['@value'], leaked);
+        }
+      })
+      .and('should commit frozen JSON literals only', ({ graph }) => {
+        for (const jsonLiteral of getMessage(graph).complexValue ?? []) {
+          assert.equal(Object.isFrozen(jsonLiteral), true);
+          assert.equal(Object.isFrozen(jsonLiteral['@value']), true);
+        }
+      });
+  },
+  NodeTest
+);
