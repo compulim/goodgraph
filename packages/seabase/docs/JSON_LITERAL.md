@@ -32,7 +32,7 @@ controller.edit(() => {
 
 The rule is:
 
-- `@type` must be `json`
+- `@type` must be `@json`
 - Content of `@value` must be JSON-serializable
   - boolean, number, string, array, object, null
   - `toJSON()` is supported (e.g. `Date`)
