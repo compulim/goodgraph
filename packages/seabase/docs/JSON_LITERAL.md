@@ -35,8 +35,8 @@ The rule is:
 - `@type` must be `json`
 - Content of `@value` must be JSON-serializable
   - boolean, number, string, array, object, null
-  - `toJSON()` is supported
-  - No functions, `Date`, etc.
+  - `toJSON()` is supported (e.g. `Date`)
+  - No functions, `BigInt`, etc.
   - Not recursive
   - tl;dr behaves exactly same as or very similar to `JSON.parse(JSON.stringify(value))`
     - Object: property with `undefined`/`function` value will be removed from the object
@@ -209,6 +209,7 @@ const getter = mock.fn(() => 'Hello, World!');
 const someObject = {};
 
 Object.defineProperty(someObject, 'value', {
+  enumerable: true,
   get() {
     return getter();
   }
