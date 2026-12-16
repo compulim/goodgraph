@@ -131,11 +131,17 @@ scenario(
   bdd => {
     bdd
       .given('a graph with a message', createGraphWithMessage)
-      .when.oneOf<{ readonly error: unknown; readonly expectedMessage: string; readonly leaked: { value: number } }>([
+      .when.oneOf<{
+        readonly error: unknown;
+        readonly expectedMessage: string;
+        readonly innerError: unknown;
+        readonly leaked: { value: number };
+      }>([
         [
           'toJSON() replaces an element already cloned',
           ({ controller, graph }) => {
             const leaked = { value: 1 };
+            let innerError: unknown;
             const error = captureError(() =>
               controller.edit(() => {
                 getMessage(graph).complexValue = [
@@ -145,7 +151,14 @@ scenario(
                     '@value': {
                       toJSON() {
                         // Index 0 is already cloned when this is called.
-                        getMessage(graph).complexValue[0] = { '@type': '@json', '@value': leaked };
+                        innerError = captureError(() => {
+                          getMessage(graph).complexValue[0] = { '@type': '@json', '@value': leaked };
+                        });
+
+                        // Rethrow, so edit() fails as if the error is not caught by userland.
+                        if (innerError) {
+                          throw innerError;
+                        }
 
                         return 'second';
                       }
@@ -155,13 +168,14 @@ scenario(
               })
             );
 
-            return { error, expectedMessage: 'Node can only be modified inside edit()', leaked };
+            return { error, expectedMessage: 'Node can only be modified inside edit()', innerError, leaked };
           }
         ],
         [
           'toJSON() appends an element beyond the length being cloned',
           ({ controller, graph }) => {
             const leaked = { value: 1 };
+            let innerError: unknown;
             const error = captureError(() =>
               controller.edit(() => {
                 getMessage(graph).complexValue = [
@@ -170,7 +184,14 @@ scenario(
                     '@value': {
                       toJSON() {
                         // Length of 1 is captured before this is called.
-                        getMessage(graph).complexValue.push({ '@type': '@json', '@value': leaked });
+                        innerError = captureError(() => {
+                          getMessage(graph).complexValue.push({ '@type': '@json', '@value': leaked });
+                        });
+
+                        // Rethrow, so edit() fails as if the error is not caught by userland.
+                        if (innerError) {
+                          throw innerError;
+                        }
 
                         return 'first';
                       }
@@ -180,13 +201,14 @@ scenario(
               })
             );
 
-            return { error, expectedMessage: 'Node can only be modified inside edit()', leaked };
+            return { error, expectedMessage: 'Node can only be modified inside edit()', innerError, leaked };
           }
         ],
         [
           'toJSON() modifies another property',
           ({ controller, graph }) => {
             const leaked = { value: 1 };
+            let innerError: unknown;
             const error = captureError(() =>
               controller.edit(() => {
                 getMessage(graph).complexValue = [
@@ -194,7 +216,14 @@ scenario(
                     '@type': '@json',
                     '@value': {
                       toJSON() {
-                        getMessage(graph)['otherValue'] = [{ '@type': '@json', '@value': leaked }];
+                        innerError = captureError(() => {
+                          getMessage(graph)['otherValue'] = [{ '@type': '@json', '@value': leaked }];
+                        });
+
+                        // Rethrow, so edit() fails as if the error is not caught by userland.
+                        if (innerError) {
+                          throw innerError;
+                        }
 
                         return 'first';
                       }
@@ -204,13 +233,14 @@ scenario(
               })
             );
 
-            return { error, expectedMessage: 'Node can only be modified inside edit()', leaked };
+            return { error, expectedMessage: 'Node can only be modified inside edit()', innerError, leaked };
           }
         ],
         [
           'toJSON() inserts a node',
           ({ controller, graph }) => {
             const leaked = { value: 1 };
+            let innerError: unknown;
             const error = captureError(() =>
               controller.edit(({ insertNode }) => {
                 getMessage(graph).complexValue = [
@@ -218,7 +248,14 @@ scenario(
                     '@type': '@json',
                     '@value': {
                       toJSON() {
-                        insertNode('_:message-2');
+                        innerError = captureError(() => {
+                          insertNode('_:message-2');
+                        });
+
+                        // Rethrow, so edit() fails as if the error is not caught by userland.
+                        if (innerError) {
+                          throw innerError;
+                        }
 
                         return 'first';
                       }
@@ -228,13 +265,14 @@ scenario(
               })
             );
 
-            return { error, expectedMessage: 'Transaction has already ended', leaked };
+            return { error, expectedMessage: 'Transaction has already ended', innerError, leaked };
           }
         ]
       ])
-      .then('should throw', (_, { error, expectedMessage }) =>
-        assert.equal((error as Error | undefined)?.message, expectedMessage)
+      .then('should throw immediately when writing to the graph', (_, { expectedMessage, innerError }) =>
+        assert.equal((innerError as Error | undefined)?.message, expectedMessage)
       )
+      .and('should throw the same error from edit()', (_, { error, innerError }) => assert.equal(error, innerError))
       .and('should roll back the edit()', ({ graph }) => {
         assert.equal(getMessage(graph).complexValue, undefined);
         assert.equal(getMessage(graph)['otherValue'], undefined);
