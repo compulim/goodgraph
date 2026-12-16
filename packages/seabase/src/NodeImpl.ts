@@ -187,9 +187,11 @@ let _markDeleted: (node: NodeImpl) => void;
  * - `temporal`, optional, ISO timestamp string, e.g. `"2000-01-02T03:04:05.678Z"`
  *
  * Other properties are custom properties (node is expando), their values must be array of `boolean`, `number`, `string`,
- * or node reference (blank node, e.g. `{ "@id": "_:person-1" }`). Node reference must not reference the node itself,
- * referenced nodes must exist by their "@id" (checked by owner). Node references are written as-is, they are live and
- * could be shared until `housekeep()` copies and freezes them. Frozen node references cannot be modified, they should be
+ * node reference (blank node, e.g. `{ "@id": "_:person-1" }`), or JSON literal (e.g.
+ * `{ "@type": "@json", "@value": {} }`). Node reference must not reference the node itself, referenced nodes must exist
+ * by their "@id" (checked by owner). Node references and JSON literals are written as-is, they are live and could be
+ * shared until `housekeep()` copies and freezes them, "@value" of JSON literals are cloned similar to
+ * `JSON.parse(JSON.stringify(value))`. Frozen node references and JSON literals cannot be modified, they should be
  * replaced instead.
  *
  * Optional properties are absent (`undefined`) when they are empty after `housekeep()`, userland should create them lazily:
@@ -284,7 +286,8 @@ class NodeImpl implements Node {
       if (customProperties) {
         for (const [key, { array }] of customProperties) {
           for (const value of array) {
-            typeof value === 'object' && callback(key, value['@id']);
+            // JSON literals are not references, they never have "@id".
+            typeof value === 'object' && '@id' in value && callback(key, value['@id']);
           }
         }
       }
@@ -601,7 +604,8 @@ class NodeImpl implements Node {
 
   /**
    * Removes holes and `undefined` from modified custom properties, then removes empty ones, so they become absent.
-   * Node references in modified custom properties are validated again and replaced by frozen copies, throws if invalid.
+   * Node references and JSON literals in modified custom properties are validated again and replaced by frozen copies,
+   * throws if invalid.
    * Empty sets become absent.
    *
    * Only arrays attached to the node are compacted and frozen, detached arrays are left as-is. Arrays known to be dense
@@ -617,7 +621,7 @@ class NodeImpl implements Node {
 
         if (customProperty) {
           customProperty.compact();
-          customProperty.ownNodeReference();
+          customProperty.ownObjects();
           // New arrays are not dirty yet, they must be checkpointed or restored with changes made by housekeeping.
           (this.#dirtyCustomPropertyArrays ??= new Set()).add(customProperty);
           customProperty.array.length === 0 && customProperties.delete(key);

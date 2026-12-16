@@ -66,7 +66,7 @@ scenario(
 
       .then('should throw', (_, value) =>
         expect(() => toCustomPropertyValues('_:node', 'name', value)).toThrow(
-          'Value of "name" must be an array of boolean, number, string, or node reference'
+          'Value of "name" must be an array of boolean, number, string, node reference, or JSON literal'
         )
       );
   },

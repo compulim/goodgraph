@@ -18,7 +18,9 @@
     "./dist/"
   ],
   "scripts": {
-    "benchmark": "node --expose-gc --max-semi-space-size=64 ./src/Graph.benchmark.ts",
+    "benchmark": "npm run benchmark:graph && npm run benchmark:json-literal",
+    "benchmark:graph": "node --expose-gc --max-semi-space-size=64 ./src/Graph.benchmark.ts",
+    "benchmark:json-literal": "node --expose-gc --max-semi-space-size=64 ./src/toJSONValue.benchmark.ts",
     "build": "tsup",
     "bump": "npm run bump:prod && npm run bump:dev",
     "bump:dev": "PACKAGES_TO_BUMP=$(cat package.json | jq -r '(.pinDependencies // {}) as $P | (.localPeerDependencies // {}) as $L | (.devDependencies // {}) | to_entries | map(select(.key as $K | $L | has($K) | not)) | map(.key + \"@\" + ($P[.key] // [\"latest\"])[0]) | join(\" \")') && [ ! -z \"$PACKAGES_TO_BUMP\" ] && npm install $PACKAGES_TO_BUMP || true",
@@ -33,8 +35,9 @@
     "prepack": "cp ../../CHANGELOG.md . && cp ../../LICENSE . && cp ../../README.md .",
     "start": "npm run build -- --onSuccess \"touch ../pages/package.json\" --watch",
     "switch": "cat package.json | jq --arg SWITCH_NAME $SWITCH_NAME -r '(.[\"switch:\" + $SWITCH_NAME] // {}) as $TEMPLATE | .devDependencies += ($TEMPLATE.devDependencies // {}) | .dependencies += ($TEMPLATE.dependencies // {})' | tee ./package.json.tmp && mv ./package.json.tmp ./package.json",
-    "test": "npm run test:golden && npm run test:unit && npm run test:types",
+    "test": "npm run test:golden && npm run test:regression && npm run test:unit && npm run test:types",
     "test:golden": "node --experimental-test-coverage --experimental-test-isolation=none --test **/*.golden.ts",
+    "test:regression": "node --experimental-test-coverage --experimental-test-isolation=none --test **/*.regression.ts",
     "test:types": "node --import ./test-harness/test-types.import --test **/*.test-types.ts",
     "test:unit": "node --experimental-test-coverage --experimental-test-isolation=none --test"
   },

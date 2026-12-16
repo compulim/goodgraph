@@ -1,14 +1,14 @@
 import { createUndoableArray, Symbol as UndoableSymbol, type UndoableArray } from '@compulim/undoability';
 import { forEachArrayElement, toIndex } from './forEachArrayElement.ts';
-import { OwnedNodeReference } from './OwnedNodeReference.ts';
+import { type JSONLiteral } from './schema/JSONLiteral.ts';
 import { type NodeIdentifier } from './schema/NodeIdentifier.ts';
 import { type NodeReference } from './schema/NodeReference.ts';
-import { toCustomPropertyElement, toOwnedNodeReference } from './toCustomPropertyElement.ts';
+import { isUnownedElement, toCustomPropertyElement, toOwnedElement } from './toCustomPropertyElement.ts';
 
-type CustomPropertyValue = boolean | number | string | NodeReference;
+type CustomPropertyValue = boolean | number | string | JSONLiteral | NodeReference;
 
 type CustomPropertyArray = {
-  /** Internal undoable array, writes are not validated, node references could be unfrozen until `ownNodeReference()`. */
+  /** Internal undoable array, writes are not validated, objects could be unfrozen until `ownObjects()`. */
   readonly array: UndoableArray<CustomPropertyValue>;
   /** Saves all changes made to the array. */
   readonly checkpoint: () => void;
@@ -17,10 +17,11 @@ type CustomPropertyArray = {
   /** Exposed to userland, element types are validated immediately and atomically, holes and `undefined` are allowed. */
   readonly exposed: CustomPropertyValue[];
   /**
-   * Validates node references again and replaces unfrozen ones by frozen copies, writes go through the internal undoable
-   * array. Throws if any node reference became invalid after written.
+   * Validates node references and JSON literals again and replaces unfrozen ones by frozen copies, writes go through the
+   * internal undoable array. Throws if any of them became invalid after written, or "@value" of any JSON literal is not
+   * JSON-serializable.
    */
-  readonly ownNodeReference: () => void;
+  readonly ownObjects: () => void;
   /** Discards all changes made to the array. */
   readonly restore: () => void;
 };
@@ -32,8 +33,11 @@ type CustomPropertyArrayState = {
   readonly key: string;
   /** Set when a write may have added holes or `undefined`, only flagged arrays are scanned by `compact()`. */
   mayHaveHoles: boolean;
-  /** Set when a write may have added node references not yet owned (copied), only flagged arrays are scanned by `ownNodeReference()`. */
-  mayHaveUnownedNodeReference: boolean;
+  /**
+   * Set when a write may have added node references or JSON literals not yet owned (copied), only flagged arrays are
+   * scanned by `ownObjects()`.
+   */
+  mayHaveUnownedObject: boolean;
   readonly onWrite: () => void;
 };
 
@@ -42,17 +46,13 @@ type Mutator = (this: unknown, ...args: unknown[]) => unknown;
 /** Reads the state of the exposed array, only available when read directly from the exposed array (not inherited). */
 const STATE = Symbol('state');
 
-function isUnownedNodeReference(value: unknown): boolean {
-  return typeof value === 'object' && value !== null && !OwnedNodeReference.isOwned(value);
-}
-
 function createElementError(key: string): TypeError {
-  return new TypeError(`Element of "${key}" must be a boolean, number, string, or node reference`);
+  return new TypeError(`Element of "${key}" must be a boolean, number, string, node reference, or JSON literal`);
 }
 
 /**
- * Validates the element and returns the element to be written, node reference is written as-is and copied by
- * `ownNodeReference()` when `edit()` ends, until then, the node reference is live and could be shared.
+ * Validates the element and returns the element to be written, node reference and JSON literal are written as-is and
+ * copied by `ownObjects()` when `edit()` ends, until then, they are live and could be shared.
  *
  * `undefined` is allowed and returned as-is, it may become a hole and should flag the array.
  */
@@ -64,8 +64,8 @@ function toElement(state: CustomPropertyArrayState, value: unknown): CustomPrope
   const { atId, key } = state;
   const element = toCustomPropertyElement(atId, key, value, () => createElementError(key));
 
-  // Set even if the write is rejected later, `ownNodeReference()` will scan an extra array at most.
-  isUnownedNodeReference(element) && (state.mayHaveUnownedNodeReference = true);
+  // Set even if the write is rejected later, `ownObjects()` will scan an extra array at most.
+  isUnownedElement(element) && (state.mayHaveUnownedObject = true);
 
   return element;
 }
@@ -144,11 +144,13 @@ const MUTATORS: ReadonlyMap<PropertyKey, Mutator> = new Map([
  *
  * Element types are validated immediately, invalid writes are rejected atomically:
  *
- * - elements must be `boolean`, `number` (except `NaN`), `string`, or node reference (blank node), e.g.
- *   `{ "@id": "_:person-1" }`, node reference must not reference the node itself
- * - node references are written as-is, they are live and could be shared until `edit()` ends, then `ownNodeReference()` validates
- *   them again and replaces them by frozen copies
- * - frozen node references cannot be modified, they should be replaced instead, e.g. `array[0] = { "@id": "_:x" }`
+ * - elements must be `boolean`, `number` (except `NaN`), `string`, node reference (blank node), e.g.
+ *   `{ "@id": "_:person-1" }`, or JSON literal, e.g. `{ "@type": "@json", "@value": {} }`, node reference must not
+ *   reference the node itself
+ * - node references and JSON literals are written as-is, they are live and could be shared until `edit()` ends, then
+ *   `ownObjects()` validates them again and replaces them by frozen copies, "@value" of JSON literals are cloned
+ * - frozen node references and JSON literals cannot be modified, they should be replaced instead, e.g.
+ *   `array[0] = { "@id": "_:x" }`
  * - mutating methods (e.g. `push()`, `splice()`) validate all new elements before modifying the array
  *
  * Holes and `undefined` are allowed temporarily, e.g. `delete array[0]`, `array[10] = 'x'`, or `array.length = 10`.
@@ -168,7 +170,7 @@ function createCustomPropertyArray(
     atId,
     key,
     mayHaveHoles: false,
-    mayHaveUnownedNodeReference: values.some(isUnownedNodeReference),
+    mayHaveUnownedObject: values.some(isUnownedElement),
     onWrite
   };
 
@@ -273,16 +275,16 @@ function createCustomPropertyArray(
     nextIndex === array.length || (array.length = nextIndex);
   };
 
-  const ownNodeReference = (): void => {
-    if (!state.mayHaveUnownedNodeReference) {
+  const ownObjects = (): void => {
+    if (!state.mayHaveUnownedObject) {
       return;
     }
 
-    state.mayHaveUnownedNodeReference = false;
+    state.mayHaveUnownedObject = false;
 
     forEachArrayElement(array, (value, index) => {
-      if (isUnownedNodeReference(value)) {
-        array[index] = toOwnedNodeReference(atId, key, value as object, () => createElementError(key));
+      if (isUnownedElement(value)) {
+        array[index] = toOwnedElement(atId, key, value, () => createElementError(key));
       }
     });
   };
@@ -295,10 +297,10 @@ function createCustomPropertyArray(
     array[UndoableSymbol.restore]();
     // Arrays are compacted and frozen when checkpointed.
     state.mayHaveHoles = false;
-    state.mayHaveUnownedNodeReference = false;
+    state.mayHaveUnownedObject = false;
   };
 
-  return { array, checkpoint, compact, exposed, ownNodeReference, restore };
+  return { array, checkpoint, compact, exposed, ownObjects, restore };
 }
 
 export { createCustomPropertyArray, type CustomPropertyArray, type CustomPropertyValue };

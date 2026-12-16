@@ -13,6 +13,7 @@
   "exclude": [
     "**/*.benchmark.ts",
     "**/*.golden.ts",
+    "**/*.regression.ts",
     "__tests__/**/*.cjs",
     "__tests__/**/*.cts",
     "__tests__/**/*.js",

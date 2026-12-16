@@ -487,7 +487,7 @@ scenario(
       .then('should throw immediately', (_, { writeError }) =>
         expect(writeError).toHaveProperty(
           'message',
-          'Value of "name" must be an array of boolean, number, string, or node reference'
+          'Value of "name" must be an array of boolean, number, string, node reference, or JSON literal'
         )
       )
       .and('edit() should throw the same error', (_, { editError, writeError }) => expect(editError).toBe(writeError))
@@ -877,7 +877,7 @@ scenario(
       .then('should throw immediately', (_, { writeError }) =>
         expect(writeError).toHaveProperty(
           'message',
-          'Element of "name" must be a boolean, number, string, or node reference'
+          'Element of "name" must be a boolean, number, string, node reference, or JSON literal'
         )
       )
       .and('edit() should not throw', (_, { editError }) => expect(editError).toBeUndefined())
@@ -906,7 +906,7 @@ scenario(
       .then('should throw immediately', (_, { writeError }) =>
         expect(writeError).toHaveProperty(
           'message',
-          'Value of "nickname" must be an array of boolean, number, string, or node reference'
+          'Value of "nickname" must be an array of boolean, number, string, node reference, or JSON literal'
         )
       )
       .and('edit() should not throw', (_, { editError }) => expect(editError).toBeUndefined())

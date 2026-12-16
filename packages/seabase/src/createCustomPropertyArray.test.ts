@@ -659,7 +659,7 @@ scenario(
       .then('should return the exposed array', ({ exposed }, operation) => expect(operation(exposed)).toBe(exposed))
       .and('should validate elements pushed to the returned array', ({ exposed }, operation) => {
         expect(() => (operation(exposed) as unknown[]).push({})).toThrow(
-          'Element of "name" must be a boolean, number, string, or node reference'
+          'Element of "name" must be a boolean, number, string, node reference, or JSON literal'
         );
         expect(exposed).not.toContainEqual({});
       })
@@ -718,7 +718,7 @@ scenario(
       .and('should reverse the array', ({ subject }) => expect([...subject.exposed]).toEqual(['c', 'b', 'a']))
       .and('should validate elements pushed to the wrapper', ({ subject, wrapper }) => {
         expect(() => wrapper.push({} as string)).toThrow(
-          'Element of "name" must be a boolean, number, string, or node reference'
+          'Element of "name" must be a boolean, number, string, node reference, or JSON literal'
         );
         expect([...subject.exposed]).toEqual(['c', 'b', 'a']);
       })
@@ -733,7 +733,7 @@ scenario(
 );
 
 scenario(
-  'createCustomPropertyArray() ownNodeReference() node references',
+  'createCustomPropertyArray() ownObjects() node references',
   bdd => {
     bdd
       .given('an array with a node reference which is live', () => {
@@ -742,14 +742,14 @@ scenario(
 
         return { reference, subject };
       })
-      .when('the node reference is modified before ownNodeReference()', ({ reference, subject }) => {
+      .when('the node reference is modified before ownObjects()', ({ reference, subject }) => {
         reference['@id'] = '_:person-2';
 
         return subject.exposed[0];
       })
       .then('should be the same live object', ({ reference }, element) => expect(element).toBe(reference))
-      .when('ownNodeReference() is called and the original object is modified', ({ reference, subject }) => {
-        subject.ownNodeReference();
+      .when('ownObjects() is called and the original object is modified', ({ reference, subject }) => {
+        subject.ownObjects();
         subject.checkpoint();
 
         reference['@id'] = '_:person-3';
@@ -767,7 +767,7 @@ scenario(
       })
       .and('should allow replacing the node reference', ({ subject }) => {
         subject.exposed[0] = { '@id': '_:person-4' } as unknown as CustomPropertyValue;
-        subject.ownNodeReference();
+        subject.ownObjects();
 
         expect(subject.exposed[0]).toEqual({ '@id': '_:person-4' });
         expect(Object.isFrozen(subject.exposed[0])).toBe(true);
@@ -777,7 +777,7 @@ scenario(
 );
 
 scenario(
-  'createCustomPropertyArray() ownNodeReference() with invalid node reference',
+  'createCustomPropertyArray() ownObjects() with invalid node reference',
   bdd => {
     bdd
       .given('an array with a node reference modified to an invalid value after written', () => {
@@ -789,9 +789,11 @@ scenario(
 
         return subject;
       })
-      .when('ownNodeReference() is called', subject => captureError(() => subject.ownNodeReference()))
+      .when('ownObjects() is called', subject => captureError(() => subject.ownObjects()))
       .then('should throw', (_, error) =>
-        expect(error).toEqual(new TypeError('Element of "name" must be a boolean, number, string, or node reference'))
+        expect(error).toEqual(
+          new TypeError('Element of "name" must be a boolean, number, string, node reference, or JSON literal')
+        )
       );
   },
   facility

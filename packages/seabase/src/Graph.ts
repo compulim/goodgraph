@@ -127,6 +127,13 @@ type TransactionState = {
    * They are housekept and asserted when the transactor returns, then checkpointed on success or restored on failure.
    */
   readonly dirtyNodes: Set<NodeImpl>;
+  /**
+   * Set when the transactor returns, the graph is considered outside of `edit()` while it is being finalized.
+   *
+   * Userland code could still run while finalizing, e.g. `toJSON()` and getters called when cloning JSON literals, writes
+   * from them throw and fail the transaction.
+   */
+  ended: boolean;
   /** Changes made to sorted lists of children during this transaction, reverted in reverse order on rollback. */
   readonly sortedPartsJournal: SortedPartsJournalEntry[];
 };
@@ -195,7 +202,7 @@ class Graph extends EventTarget {
   #assertEditing(): TransactionState {
     const transaction = this.#transaction;
 
-    if (!transaction) {
+    if (!transaction || transaction.ended) {
       throw new Error('Node can only be modified inside edit()');
     }
 
@@ -213,12 +220,13 @@ class Graph extends EventTarget {
       deletedAtIds: new Set(),
       dirtyIdentifiers: new Map(),
       dirtyNodes: new Set(),
+      ended: false,
       sortedPartsJournal: []
     };
 
     // The transaction object could be leaked out of the transactor, it must not work after the transactor returned.
     const assertActive = (): void => {
-      if (this.#transaction !== state) {
+      if (this.#transaction !== state || state.ended) {
         throw new Error('Transaction has already ended');
       }
     };
@@ -242,6 +250,7 @@ class Graph extends EventTarget {
         }
       });
 
+      state.ended = true;
       this.#finalizeTransaction(state);
     } catch (error) {
       for (const node of state.dirtyNodes) {
