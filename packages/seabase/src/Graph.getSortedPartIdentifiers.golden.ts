@@ -549,3 +549,100 @@ scenario(
   },
   NodeTest
 );
+
+scenario(
+  'setting "temporal" property with same numeric value',
+  bdd => {
+    bdd
+      .given('a graph and a controller', () => createGraph())
+      .and('populated with a parent node with 2 children with Unix epoch', precondition => {
+        precondition.controller.edit(({ insertNode }) => {
+          const conversation = insertNode('_:conversation');
+
+          conversation['@type'] = new Set(['Conversation']);
+
+          const message1 = insertNode('_:message-1');
+
+          message1['@type'] = new Set(['Message']);
+          message1.temporal = new Date(0).toISOString(); // Unix epoch.
+
+          const message2 = insertNode('_:message-2');
+
+          message2['@type'] = new Set(['Message']);
+          message2.temporal = new Date(0).toISOString(); // Same time.
+
+          conversation.hasPart = new Set(['_:message-1', '_:message-2']);
+        });
+
+        return precondition;
+      })
+      .when('the "temporal" property of the first node is removed', precondition => {
+        precondition.controller.edit(() => {
+          precondition.graph.queryByIdentifier('_:message-1')!.temporal = undefined; // Removed, treat as 0.
+        });
+
+        return precondition.graph.getSortedPartIdentifiers('_:conversation');
+      })
+      .then('should kept same order', (_, outcome) => assert.deepEqual(outcome.flat(), ['_:message-1', '_:message-2']));
+
+    bdd
+      .given('a graph and a controller', () => createGraph())
+      .and('populated with a parent node with 2 children', precondition => {
+        populateConversation(precondition.controller);
+
+        return precondition;
+      })
+      .when('the "temporal" property of the second node is removed', precondition => {
+        precondition.controller.edit(() => {
+          precondition.graph.queryByIdentifier('_:message-2')!.temporal = undefined; // Removed, treat as 0.
+        });
+
+        return precondition.graph.getSortedPartIdentifiers('_:conversation');
+      })
+      .then('should kept same order', (_, outcome) => assert.deepEqual(outcome.flat(), ['_:message-1', '_:message-2']));
+  },
+  NodeTest
+);
+
+scenario(
+  'result should be live including empty',
+  bdd => {
+    bdd
+      .given('a graph and a controller', () => createGraph())
+      .and('populated with a parent node only', precondition => {
+        precondition.controller.edit(({ insertNode }) => {
+          const conversation = insertNode('_:conversation');
+
+          conversation['@type'] = new Set(['Conversation']);
+        });
+
+        return precondition;
+      })
+      .when('got the sorted part identifiers', precondition => {
+        return precondition.graph.getSortedPartIdentifiers('_:conversation');
+      })
+      .then('should return empty', (_, outcome) => {
+        assert.deepEqual(outcome.flat(), []);
+      })
+      .when('a child node is added', (precondition, prevOutcome) => {
+        precondition.controller.edit(({ insertNode }) => {
+          const message = insertNode('_:message-1');
+
+          message['@type'] = new Set(['Message']);
+          message.isPartOf = new Set(['_:conversation']);
+        });
+
+        return { outcome: precondition.graph.getSortedPartIdentifiers('_:conversation'), prevOutcome };
+      })
+      .then('current outcome should return a node', (_, outcome) =>
+        assert.deepEqual(outcome.outcome.flat(), ['_:message-1'])
+      )
+      .and('previous outcome should return a node', (_, outcome) =>
+        assert.deepEqual(outcome.prevOutcome.flat(), ['_:message-1'])
+      )
+      .and('both current outcome and previous outcome are the same', (_, outcome) =>
+        assert.equal(outcome.outcome, outcome.prevOutcome)
+      );
+  },
+  NodeTest
+);
