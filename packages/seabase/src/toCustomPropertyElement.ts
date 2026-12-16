@@ -5,7 +5,6 @@ import { OwnedNodeReference } from './OwnedNodeReference.ts';
 import { type JSONLiteral } from './schema/JSONLiteral.ts';
 import { type NodeIdentifier } from './schema/NodeIdentifier.ts';
 import { nodeReferenceSchema, type NodeReference } from './schema/NodeReference.ts';
-import { toJSONValue } from './toJSONValue.ts';
 
 /** Returns `true` if the object is a JSON literal, i.e. its "@type" is a data property of "@json", getter is never run. */
 function isJSONLiteral(value: object): boolean {
@@ -116,7 +115,7 @@ function toOwnedJSONLiteral(key: string, value: object): OwnedJSONLiteral {
   const { value: jsonValue } = getJSONLiteralValueDescriptor(key, value);
 
   try {
-    return new OwnedJSONLiteral(toJSONValue(jsonValue));
+    return new OwnedJSONLiteral(jsonValue);
   } catch (error) {
     if (error instanceof TypeError) {
       throw new TypeError(`"@value" of JSON literal in "${key}" must be JSON-serializable`, { cause: error });

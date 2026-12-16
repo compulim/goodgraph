@@ -370,3 +370,42 @@ scenario(
   },
   NodeTest
 );
+
+// Same as JSON literal, a committed node reference exposes its constructor, which could be used to construct a branded
+// node reference with an invalid "@id", it should never be committed.
+scenario(
+  'Forging an owned node reference via the constructor of a committed node reference',
+  bdd => {
+    bdd
+      .given('a graph with a message', createGraphWithMessage)
+      .and('a node reference is committed', ({ controller, graph }) => {
+        controller.edit(({ insertNode }) => {
+          insertNode('_:person-1')['@type'] = new Set(['Person']);
+          getMessage(graph)['author'] = [{ '@id': '_:person-1' }];
+        });
+
+        return { controller, graph };
+      })
+      .and.oneOf<{ readonly controller: GraphController; readonly forgedAtId: unknown; readonly graph: Graph }>([
+        ['an object as "@id"', context => ({ ...context, forgedAtId: {} })],
+        ['a number as "@id"', context => ({ ...context, forgedAtId: 1 })],
+        ['an invalid identifier as "@id"', context => ({ ...context, forgedAtId: 'person-1' })]
+      ])
+      .when('a forged node reference is assigned', ({ controller, forgedAtId, graph }) => {
+        const { constructor } = (getMessage(graph)['author'] as object[])[0] as object;
+
+        return captureError(() => {
+          const forged = Reflect.construct(constructor, [forgedAtId]);
+
+          controller.edit(() => {
+            getMessage(graph)['author'] = [forged];
+          });
+        });
+      })
+      .then('should throw', (_, error) => assert.ok(error instanceof TypeError))
+      .and('should keep the committed node reference', ({ graph }) =>
+        assert.deepEqual(getMessage(graph)['author'], [{ '@id': '_:person-1' }])
+      );
+  },
+  NodeTest
+);
