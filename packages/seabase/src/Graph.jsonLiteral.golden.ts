@@ -143,14 +143,11 @@ scenario(
     bdd
       .given('a graph with a message', createGraphWithMessage)
       .when('a JSON literal with "@id" of a non-existent node is written', ({ controller, graph }) =>
-        captureError(() =>
-          controller.edit(() => {
-            getMessage(graph).complexValue = [{ '@type': '@json', '@value': { '@id': '_:person-1' } }];
-          })
-        )
+        controller.edit(() => {
+          getMessage(graph).complexValue = [{ '@type': '@json', '@value': { '@id': '_:person-1' } }];
+        })
       )
-      .then('should not throw', (_, error) => assert.equal(error, undefined))
-      .and('should have the value', ({ graph }) =>
+      .then('should have the value', ({ graph }) =>
         assert.deepEqual(getMessage(graph).complexValue, [{ '@type': '@json', '@value': { '@id': '_:person-1' } }])
       );
   },
@@ -244,14 +241,22 @@ scenario(
           ['"@value" has toJSON() returning undefined', () => ({ toJSON: () => undefined })]
         ])
       )
-      .when('the JSON literal is written', ({ controller, graph, value }) =>
-        captureError(() =>
+      .when('the JSON literal is written', ({ controller, graph, value }) => {
+        let assigned = false;
+
+        const error = captureError(() =>
           controller.edit(() => {
             getMessage(graph).complexValue = [{ '@type': '@json', '@value': value }];
+
+            // Only set when the assignment did not throw.
+            assigned = true;
           })
-        )
-      )
-      .then('should throw', (_, error) => assert.ok(error instanceof TypeError))
+        );
+
+        return { assigned, error };
+      })
+      .then('should not throw on assignment', (_, { assigned }) => assert.equal(assigned, true))
+      .and('should throw when edit() ends', (_, { error }) => assert.ok(error instanceof TypeError))
       .and('should roll back', ({ graph }) => assert.equal('complexValue' in getMessage(graph), false));
   },
   NodeTest
@@ -269,11 +274,21 @@ scenario(
           getMessage(graph).complexValue = [{ '@type': '@json', '@value': { one: shared, two: [shared, shared] } }];
         });
 
-        return getMessage(graph).complexValue[0]!['@value'];
+        return { shared, value: getMessage(graph).complexValue[0]!['@value'] };
       })
-      .then('should clone each occurrence', (_, value) =>
+      .then('should clone each occurrence', (_, { value }) =>
         assert.deepStrictEqual(value, { one: { value: 1 }, two: [{ value: 1 }, { value: 1 }] })
-      );
+      )
+      .and('should not reference the shared object', (_, { shared, value }) => {
+        assert.notEqual(value.one, shared);
+        assert.notEqual(value.two[0], shared);
+        assert.notEqual(value.two[1], shared);
+      })
+      .and('should not share references between occurrences', (_, { value }) => {
+        assert.notEqual(value.one, value.two[0]);
+        assert.notEqual(value.one, value.two[1]);
+        assert.notEqual(value.two[0], value.two[1]);
+      });
   },
   NodeTest
 );
