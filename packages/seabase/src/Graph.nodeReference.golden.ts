@@ -466,7 +466,7 @@ scenario(
               controller,
               graph,
               'person-2',
-              'Element of "receiver" must be a boolean, number, string, or node reference'
+              'Element of "receiver" must be a boolean, number, string, node reference, or JSON literal'
             )
         ],
         [
@@ -640,7 +640,7 @@ scenario(
             () => {
               throw error;
             },
-            { message: 'Value of "sender" must be an array of boolean, number, string, or node reference' }
+            { message: 'Value of "sender" must be an array of boolean, number, string, node reference, or JSON literal' }
           );
         }
 
@@ -648,7 +648,7 @@ scenario(
           () => {
             throw errors.at(-1);
           },
-          { message: 'Element of "sender" must be a boolean, number, string, or node reference' }
+          { message: 'Element of "sender" must be a boolean, number, string, node reference, or JSON literal' }
         );
       })
       .and('should not push the value', (_, { sender }) => assert.equal((sender as unknown[]).length, 0));
@@ -845,13 +845,13 @@ scenario(
           () => {
             throw assignError;
           },
-          { message: 'Value of "receiver" must be an array of boolean, number, string, or node reference' }
+          { message: 'Value of "receiver" must be an array of boolean, number, string, node reference, or JSON literal' }
         );
         assert.throws(
           () => {
             throw pushError;
           },
-          { message: 'Element of "sender" must be a boolean, number, string, or node reference' }
+          { message: 'Element of "sender" must be a boolean, number, string, node reference, or JSON literal' }
         );
       })
       .and('should not modify the message', ({ graph }) => {
@@ -885,7 +885,7 @@ scenario(
           () => {
             throw editError;
           },
-          { message: 'Element of "receiver" must be a boolean, number, string, or node reference' }
+          { message: 'Element of "receiver" must be a boolean, number, string, node reference, or JSON literal' }
         )
       )
       .and('should not have the property', ({ graph }) =>

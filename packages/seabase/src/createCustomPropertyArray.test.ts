@@ -659,7 +659,7 @@ scenario(
       .then('should return the exposed array', ({ exposed }, operation) => expect(operation(exposed)).toBe(exposed))
       .and('should validate elements pushed to the returned array', ({ exposed }, operation) => {
         expect(() => (operation(exposed) as unknown[]).push({})).toThrow(
-          'Element of "name" must be a boolean, number, string, or node reference'
+          'Element of "name" must be a boolean, number, string, node reference, or JSON literal'
         );
         expect(exposed).not.toContainEqual({});
       })
@@ -718,7 +718,7 @@ scenario(
       .and('should reverse the array', ({ subject }) => expect([...subject.exposed]).toEqual(['c', 'b', 'a']))
       .and('should validate elements pushed to the wrapper', ({ subject, wrapper }) => {
         expect(() => wrapper.push({} as string)).toThrow(
-          'Element of "name" must be a boolean, number, string, or node reference'
+          'Element of "name" must be a boolean, number, string, node reference, or JSON literal'
         );
         expect([...subject.exposed]).toEqual(['c', 'b', 'a']);
       })
@@ -791,7 +791,7 @@ scenario(
       })
       .when('ownObjects() is called', subject => captureError(() => subject.ownObjects()))
       .then('should throw', (_, error) =>
-        expect(error).toEqual(new TypeError('Element of "name" must be a boolean, number, string, or node reference'))
+        expect(error).toEqual(new TypeError('Element of "name" must be a boolean, number, string, node reference, or JSON literal'))
       );
   },
   facility
