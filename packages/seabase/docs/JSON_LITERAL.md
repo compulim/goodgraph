@@ -37,7 +37,7 @@ The rule is:
   - boolean, number, string, array, object, null
   - `toJSON()` is supported (e.g. `Date`)
   - No functions, `BigInt`, etc.
-  - Not recursive
+  - Not circular
   - tl;dr behaves exactly same as or very similar to `JSON.parse(JSON.stringify(value))`
     - Object: property with `undefined`/`function` value will be removed from the object
     - Array: `undefined`/`function` value will become `null`
