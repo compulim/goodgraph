@@ -28,6 +28,7 @@
     "packages/test-harness",
     "packages/committable",
     "packages/undoability",
+    "packages/sorted-bin",
     "packages/seabase",
     "packages/integration-test",
     "packages/pages"

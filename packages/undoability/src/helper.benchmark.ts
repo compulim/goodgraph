@@ -2,7 +2,18 @@
 // - BENCHMARK_DURATION_MS: duration of each measurement, defaults to 150.
 // - BENCHMARK_SIZES: comma-separated sizes (N) to measure, defaults to "10,100,1000,10000".
 
-type Operation = { readonly op: () => unknown; readonly teardown?: (() => void) | undefined };
+type Operation = {
+  /**
+   * Maximum number of consecutive `op()` calls before `reset()` is called. Defaults to unlimited.
+   *
+   * Use with `reset()` to keep the state steady, e.g. undo changes made by `op()`.
+   */
+  readonly maxBatchSize?: number | undefined;
+  readonly op: () => unknown;
+  /** Called after a batch of `op()` calls, excluded from measurements. */
+  readonly reset?: (() => void) | undefined;
+  readonly teardown?: (() => void) | undefined;
+};
 
 type Scenario<I> = {
   readonly name: string;
@@ -21,8 +32,20 @@ function collectGarbage(): void {
   globalThis.gc?.();
 }
 
+/** Milliseconds spent by a pair of `performance.now()` calls, subtracted from every batch. */
+const TIMER_OVERHEAD_MS = (() => {
+  const count = 100_000;
+  const start = performance.now();
+
+  for (let index = 0; index < count; index++) {
+    performance.now();
+  }
+
+  return (performance.now() - start) / count;
+})();
+
 /** Returns microseconds per operation. */
-function measureTime(op: () => unknown): number {
+function measureTime(op: () => unknown, maxBatchSize: number = Infinity, reset?: (() => void) | undefined): number {
   let batch = 1;
   let elapsed = 0;
   let count = 0;
@@ -35,18 +58,22 @@ function measureTime(op: () => unknown): number {
       _sink = op();
     }
 
-    performance.now() - batchStart < 1 && (batch *= 2);
+    performance.now() - batchStart < 1 && batch < maxBatchSize && (batch = Math.min(batch * 2, maxBatchSize));
+    reset?.();
   }
 
-  while (elapsed < DURATION_MS) {
+  for (let total = 0; total < DURATION_MS;) {
+    const totalStart = performance.now();
     const start = performance.now();
 
     for (let index = 0; index < batch; index++) {
       _sink = op();
     }
 
-    elapsed += performance.now() - start;
+    elapsed += Math.max(0, performance.now() - start - TIMER_OVERHEAD_MS);
     count += batch;
+    reset?.();
+    total += performance.now() - totalStart;
   }
 
   return (elapsed * 1000) / count;
@@ -55,8 +82,27 @@ function measureTime(op: () => unknown): number {
 // Allocations below this are within the noise of process.memoryUsage() and treated as constant.
 const MEMORY_FLOOR_BYTES = 64;
 
+/** Bytes allocated by a pair of `process.memoryUsage()` calls, subtracted from every batch. */
+const MEMORY_USAGE_OVERHEAD_BYTES = (() => {
+  const count = 1_000;
+
+  collectGarbage();
+
+  const start = process.memoryUsage().heapUsed;
+
+  for (let index = 0; index < count; index++) {
+    process.memoryUsage();
+  }
+
+  return Math.max(0, (process.memoryUsage().heapUsed - start) / count);
+})();
+
 /** Returns approximated bytes allocated per operation, the young generation should be large enough to avoid GC. */
-function measureAllocation(op: () => unknown): number | undefined {
+function measureAllocation(
+  op: () => unknown,
+  maxBatchSize: number = Infinity,
+  reset?: (() => void) | undefined
+): number | undefined {
   collectGarbage();
 
   let before = process.memoryUsage().heapUsed;
@@ -66,15 +112,24 @@ function measureAllocation(op: () => unknown): number | undefined {
   // Keep the total allocation of the batch at around 4 MB.
   const probe = Math.max(process.memoryUsage().heapUsed - before, 64);
   const count = Math.max(1, Math.min(10_000, Math.floor(4_000_000 / probe)));
+  let allocated = 0;
 
+  reset?.();
   collectGarbage();
-  before = process.memoryUsage().heapUsed;
 
-  for (let index = 0; index < count; index++) {
-    _sink = op();
+  // Allocations made by reset() are excluded.
+  for (let remaining = count; remaining > 0; remaining -= maxBatchSize) {
+    before = process.memoryUsage().heapUsed;
+
+    for (let index = 0; index < Math.min(remaining, maxBatchSize); index++) {
+      _sink = op();
+    }
+
+    allocated += process.memoryUsage().heapUsed - before - MEMORY_USAGE_OVERHEAD_BYTES;
+    reset?.();
   }
 
-  const allocated = (process.memoryUsage().heapUsed - before) / count;
+  allocated /= count;
 
   // A negative number means GC ran during the measurement.
   return allocated >= 0 ? allocated : undefined;
@@ -181,9 +236,9 @@ function runScenarios<I extends NamedImplementation>(
       const row: Record<string, string> = {};
 
       for (const implementation of implementations) {
-        const { op, teardown } = scenario.setup(implementation, size);
-        const time = measureTime(op);
-        const allocation = measureAllocation(op);
+        const { maxBatchSize, op, reset, teardown } = scenario.setup(implementation, size);
+        const time = measureTime(op, maxBatchSize, reset);
+        const allocation = measureAllocation(op, maxBatchSize, reset);
 
         row[`${implementation.name} µs/op`] = formatMicroseconds(time);
         row[`${implementation.name} alloc/op`] = formatBytes(allocation);
