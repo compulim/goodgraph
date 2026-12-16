@@ -50,7 +50,7 @@ Special rules diverge from the original `JSON.parse(JSON.stringify(value))` logi
 
 - Object: property named `prototype` will not be cloned, other dangerous property names are also excluded
 
-We will clone/freeze when `edit()` ends. However, during the same `edit()`, the JSON literal is not clone/freeze and free to modify. And validation error will be thrown on post-`edit()` because we can only call getter once.
+We will clone/freeze when `edit()` ends. However, during the same `edit()`, the JSON literal is not clone/freeze and is free to modify. And validation error will be thrown on post-`edit()` because we can only call getter once.
 
 # Golden stories
 
