@@ -47,7 +47,7 @@ type Mutator = (this: unknown, ...args: unknown[]) => unknown;
 const STATE = Symbol('state');
 
 function createElementError(key: string): TypeError {
-  return new TypeError(`Element of "${key}" must be a boolean, number, string, or node reference`);
+  return new TypeError(`Element of "${key}" must be a boolean, number, string, node reference, or JSON literal`);
 }
 
 /**

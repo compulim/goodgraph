@@ -640,7 +640,9 @@ scenario(
             () => {
               throw error;
             },
-            { message: 'Value of "sender" must be an array of boolean, number, string, node reference, or JSON literal' }
+            {
+              message: 'Value of "sender" must be an array of boolean, number, string, node reference, or JSON literal'
+            }
           );
         }
 
@@ -845,7 +847,9 @@ scenario(
           () => {
             throw assignError;
           },
-          { message: 'Value of "receiver" must be an array of boolean, number, string, node reference, or JSON literal' }
+          {
+            message: 'Value of "receiver" must be an array of boolean, number, string, node reference, or JSON literal'
+          }
         );
         assert.throws(
           () => {

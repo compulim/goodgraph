@@ -631,7 +631,10 @@ scenario(
           () => {
             throw error;
           },
-          { message: 'Value of "complexValue" must be an array of boolean, number, string, node reference, or JSON literal' }
+          {
+            message:
+              'Value of "complexValue" must be an array of boolean, number, string, node reference, or JSON literal'
+          }
         )
       );
   },

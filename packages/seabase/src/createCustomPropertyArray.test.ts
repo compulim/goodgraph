@@ -791,7 +791,9 @@ scenario(
       })
       .when('ownObjects() is called', subject => captureError(() => subject.ownObjects()))
       .then('should throw', (_, error) =>
-        expect(error).toEqual(new TypeError('Element of "name" must be a boolean, number, string, node reference, or JSON literal'))
+        expect(error).toEqual(
+          new TypeError('Element of "name" must be a boolean, number, string, node reference, or JSON literal')
+        )
       );
   },
   facility

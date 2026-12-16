@@ -17,7 +17,7 @@ import { toCustomPropertyElement } from './toCustomPropertyElement.ts';
  */
 function toCustomPropertyValues(atId: NodeIdentifier, key: string, value: unknown): CustomPropertyValue[] {
   const createError = () =>
-    new TypeError(`Value of "${key}" must be an array of boolean, number, string, or node reference`);
+    new TypeError(`Value of "${key}" must be an array of boolean, number, string, node reference, or JSON literal`);
 
   if (!Array.isArray(value)) {
     throw createError();
