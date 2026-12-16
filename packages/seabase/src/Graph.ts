@@ -648,7 +648,7 @@ class Graph extends EventTarget {
    *
    * @param identifier "@id" or "identifier" of the parent node
    * @param init `by` must be `"temporal"`, `ascending` defaults to `true`
-   * @returns "@id" of children in sorted order, use `flat()` to get a 1D array. Empty if the node is not found.
+   * @returns "@id" of children in sorted order, use `flat()` to get a 1D array. Empty and not live if the node is not found.
    */
   getSortedPartIdentifiers(
     identifier: NodeIdentifier,
@@ -657,9 +657,16 @@ class Graph extends EventTarget {
     identifier = parse(nodeIdentifierSchema, identifier);
 
     const { ascending } = parse(getSortedPartsInitSchema, init ?? DEFAULT_GET_SORTED_PARTS_INIT);
-    const sortedParts = this.#queryEntryByIdentifier(identifier)?.sortedParts;
+    const entry = this.#queryEntryByIdentifier(identifier);
 
-    return sortedParts ? (ascending ? sortedParts.ascending : sortedParts.descending).values() : EMPTY_ARRAY;
+    if (!entry) {
+      return EMPTY_ARRAY;
+    }
+
+    // Creates the sorted lists for a parent without children, so the result is live when children are added later.
+    const sortedParts = (entry.sortedParts ??= createSortedParts());
+
+    return (ascending ? sortedParts.ascending : sortedParts.descending).values();
   }
 }
 

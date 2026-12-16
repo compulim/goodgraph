@@ -646,3 +646,143 @@ scenario(
   },
   NodeTest
 );
+
+scenario(
+  'result should be live in descending order including empty',
+  bdd => {
+    bdd
+      .given('a graph and a controller', () => createGraph())
+      .and('populated with a parent node only', precondition => {
+        precondition.controller.edit(({ insertNode }) => {
+          insertNode('_:conversation')['@type'] = new Set(['Conversation']);
+        });
+
+        return precondition;
+      })
+      .when('got the sorted part identifiers in descending order', ({ graph }) =>
+        graph.getSortedPartIdentifiers('_:conversation', { ascending: false, by: 'temporal' })
+      )
+      .then('should return empty', (_, outcome) => assert.deepEqual(outcome.flat(), []))
+      .when('2 child nodes are added', ({ controller }, prevOutcome) => {
+        controller.edit(({ insertNode }) => {
+          const message1 = insertNode('_:message-1');
+
+          message1['@type'] = new Set(['Message']);
+          message1.temporal = new Date('2026-12-01T00:00:00.000Z').toISOString();
+          message1.isPartOf = new Set(['_:conversation']);
+
+          const message2 = insertNode('_:message-2');
+
+          message2['@type'] = new Set(['Message']);
+          message2.temporal = new Date('2026-12-02T00:00:00.000Z').toISOString();
+          message2.isPartOf = new Set(['_:conversation']);
+        });
+
+        return prevOutcome;
+      })
+      .then('previous outcome should return children in descending order', (_, outcome) =>
+        assert.deepEqual(outcome.flat(), ['_:message-2', '_:message-1'])
+      );
+  },
+  NodeTest
+);
+
+scenario(
+  'result should be live after the last child is removed',
+  bdd => {
+    bdd
+      .given('a graph and a controller', () => createGraph())
+      .and('populated with a parent node with 2 children', precondition => {
+        populateConversation(precondition.controller);
+
+        return precondition;
+      })
+      .when('got the sorted part identifiers', ({ graph }) => ({
+        ascending: graph.getSortedPartIdentifiers('_:conversation'),
+        descending: graph.getSortedPartIdentifiers('_:conversation', { ascending: false, by: 'temporal' })
+      }))
+      .then('should return 2 children', (_, { ascending, descending }) => {
+        assert.deepEqual(ascending.flat(), ['_:message-1', '_:message-2']);
+        assert.deepEqual(descending.flat(), ['_:message-2', '_:message-1']);
+      })
+      .when('all children are removed', ({ controller, graph }, prevOutcome) => {
+        controller.edit(() => {
+          graph.queryByIdentifier('_:conversation')!.hasPart = undefined;
+        });
+
+        return prevOutcome;
+      })
+      .then('previous outcome should return empty', (_, { ascending, descending }) => {
+        assert.deepEqual(ascending.flat(), []);
+        assert.deepEqual(descending.flat(), []);
+      })
+      .when('a child is added back', ({ controller, graph }, prevOutcome) => {
+        controller.edit(() => {
+          graph.queryByIdentifier('_:message-1')!.isPartOf = new Set(['_:conversation']);
+        });
+
+        return prevOutcome;
+      })
+      .then('previous outcome should return the child', (_, { ascending, descending }) => {
+        assert.deepEqual(ascending.flat(), ['_:message-1']);
+        assert.deepEqual(descending.flat(), ['_:message-1']);
+      });
+  },
+  NodeTest
+);
+
+scenario(
+  'result read inside a failing edit() should be live after rollback',
+  bdd => {
+    bdd
+      .given('a graph and a controller', () => createGraph())
+      .and('populated with a parent node only', precondition => {
+        precondition.controller.edit(({ insertNode }) => {
+          insertNode('_:conversation')['@type'] = new Set(['Conversation']);
+        });
+
+        return precondition;
+      })
+      .when(
+        'a child is added and the sorted part identifiers are read inside a failing edit()',
+        ({ controller, graph }) => {
+          let outcome: readonly (readonly string[])[] | undefined;
+          let outcomeInsideEdit: readonly string[] | undefined;
+
+          try {
+            controller.edit(({ insertNode }) => {
+              const message = insertNode('_:message-1');
+
+              message['@type'] = new Set(['Message']);
+              message.isPartOf = new Set(['_:conversation']);
+
+              outcome = graph.getSortedPartIdentifiers('_:conversation');
+              outcomeInsideEdit = outcome.flat();
+
+              throw new Error('Artificial');
+            });
+          } catch {
+            // Intentionally ignored.
+          }
+
+          return { outcome: outcome!, outcomeInsideEdit: outcomeInsideEdit! };
+        }
+      )
+      .then('should return the child inside edit()', (_, { outcomeInsideEdit }) =>
+        assert.deepEqual(outcomeInsideEdit, ['_:message-1'])
+      )
+      .and('should return empty after rollback', (_, { outcome }) => assert.deepEqual(outcome.flat(), []))
+      .when('a child is added', ({ controller }, prevOutcome) => {
+        controller.edit(({ insertNode }) => {
+          const message = insertNode('_:message-2');
+
+          message['@type'] = new Set(['Message']);
+          message.isPartOf = new Set(['_:conversation']);
+        });
+
+        return prevOutcome;
+      })
+      .then('should return the child', (_, { outcome }) => assert.deepEqual(outcome.flat(), ['_:message-2']));
+  },
+  NodeTest
+);
