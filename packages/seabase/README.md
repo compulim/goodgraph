@@ -173,22 +173,23 @@ assert.partialDeepStrictEqual(conversation, {
 const graph = new Graph({
   start(controller) {
     controller.edit(({ insertNode }) => {
-      const conversation = insertNode('_:conversation-1');
-
-      conversation['@type'] = new Set(['Conversation']);
-      conversation['name'] = ['Elsinore. A platform before the castle.'];
-
       const message2 = insertNode('_:message-2');
 
       message2['@type'] = new Set(['Message']);
       message2['text'] = ['Nay, answer me: stand, and unfold yourself.'];
-      message2.isPartOf = new Set(['_:conversation-1']);
 
       const message1 = insertNode('_:message-1');
 
       message1['@type'] = new Set(['Message']);
       message1['text'] = ["Who\'s there?"];
+
+      message2.isPartOf = new Set(['_:conversation-1']);
       message1.isPartOf = new Set(['_:conversation-1']);
+
+      const conversation = insertNode('_:conversation-1'); // Inserted after `isPartOf`, is fixed immediately.
+
+      conversation['@type'] = new Set(['Conversation']);
+      conversation['name'] = ['Elsinore. A platform before the castle.'];
 
       assert.deepEqual(controller.getSortedPartIdentifiers('_:conversation-1'), [['_:message-2', '_:message-1']]); // Message 2 is inserted before message 1.
 
