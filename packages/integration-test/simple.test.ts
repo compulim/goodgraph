@@ -1,7 +1,7 @@
 import { scenario } from '@testduet/given-when-then';
 import assert from 'assert';
 import * as NodeTest from 'node:test';
-import { Graph } from 'seabase';
+import { Graph } from 'goodgraph';
 
 scenario(
   'Insert a node',
