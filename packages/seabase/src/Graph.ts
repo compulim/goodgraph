@@ -53,12 +53,12 @@ type GraphController = {
    * @returns "@id" and "identifier" of nodes affected by the edit, including removed ones.
    */
   edit(transactor: (transaction: GraphTransaction) => void): ReadonlySet<NodeIdentifier>;
-  /** Same as `Graph.getSortedPartIdentifiers()`. */
+  /** Same as `Graph.getSortedPartIdentifiers()`, overrides of subclasses are not called. */
   getSortedPartIdentifiers(
     identifier: NodeIdentifier,
     init?: GetSortedPartsInit | undefined
   ): readonly (readonly NodeIdentifier[])[];
-  /** Same as `Graph.queryByIdentifier()`. */
+  /** Same as `Graph.queryByIdentifier()`, overrides of subclasses are not called. */
   queryByIdentifier(identifier: NodeIdentifier): Node | undefined;
 };
 
@@ -183,8 +183,9 @@ class Graph extends EventTarget {
 
     graphSource.start({
       edit: transactor => this.#edit(transactor),
-      getSortedPartIdentifiers: (identifier, init) => this.getSortedPartIdentifiers(identifier, init),
-      queryByIdentifier: identifier => this.queryByIdentifier(identifier)
+      // Private helpers are used, `start()` is called before subclasses are initialized and their overrides could fail.
+      getSortedPartIdentifiers: (identifier, init) => this.#getSortedPartIdentifiers(identifier, init),
+      queryByIdentifier: identifier => this.#queryByIdentifier(identifier)
     });
   }
 
@@ -651,6 +652,10 @@ class Graph extends EventTarget {
    * @returns The node with either "@id" or "identifier" matching the passing argument, otherwise, `undefined` if not found.
    */
   queryByIdentifier(identifier: NodeIdentifier): Node | undefined {
+    return this.#queryByIdentifier(identifier);
+  }
+
+  #queryByIdentifier(identifier: NodeIdentifier): Node | undefined {
     identifier = parse(nodeIdentifierSchema, identifier);
 
     return this.#queryEntryByIdentifier(identifier)?.node;
@@ -672,6 +677,13 @@ class Graph extends EventTarget {
    * @returns "@id" of children in sorted order, use `flat()` to get a 1D array. Empty and not live if the node is not found.
    */
   getSortedPartIdentifiers(
+    identifier: NodeIdentifier,
+    init?: GetSortedPartsInit | undefined
+  ): readonly (readonly NodeIdentifier[])[] {
+    return this.#getSortedPartIdentifiers(identifier, init);
+  }
+
+  #getSortedPartIdentifiers(
     identifier: NodeIdentifier,
     init?: GetSortedPartsInit | undefined
   ): readonly (readonly NodeIdentifier[])[] {

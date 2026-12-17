@@ -67,7 +67,7 @@ scenario(
               const message1 = insertNode('_:message-1');
 
               message1['@type'] = new Set(['Message']);
-              message1['text'] = ["Who\'s there?"];
+              message1['text'] = ["Who's there?"];
               message1.isPartOf = new Set(['_:conversation-1']);
 
               assert.partialDeepStrictEqual(conversation.hasPart, new Set(['_:message-1']));
@@ -127,7 +127,7 @@ scenario(
           const message1 = insertNode('_:message-1');
 
           message1['@type'] = new Set(['Message']);
-          message1['text'] = ["Who\'s there?"];
+          message1['text'] = ["Who's there?"];
           message1.isPartOf = new Set(['_:conversation-1']);
 
           assert.deepEqual(graph.getSortedPartIdentifiers('_:conversation-1'), [['_:message-2', '_:message-1']]); // Message 2 is inserted before message 1.
