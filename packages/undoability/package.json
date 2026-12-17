@@ -5,13 +5,20 @@
   "description": "",
   "license": "MIT",
   "author": "",
+  "typings": "./dist/index.d.ts",
+  "main": "./dist/index.js",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "default": "./dist/index.js"
+      "import": {
+        "types": "./dist/index.d.mts",
+        "default": "./dist/index.mjs"
+      },
+      "require": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
     }
   },
-  "main": "./dist/index.js",
   "files": [
     "./*.js",
     "./dist/"
@@ -50,6 +57,5 @@
     "publint": "^0.3.25",
     "tsup": "^9.0.0",
     "typescript": "^6.0.3"
-  },
-  "typings": "./dist/index.d.ts"
+  }
 }
