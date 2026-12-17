@@ -19,7 +19,7 @@ An in-memory graph database built on JSON Linked Data and focus heavily on perfo
 ## How to use?
 
 ```ts
-import { Graph } from 'stargraph';
+import { Graph } from 'goodgraph';
 ```
 
 ### Insert a node
