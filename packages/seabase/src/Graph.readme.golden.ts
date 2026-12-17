@@ -4,6 +4,38 @@ import * as NodeTest from 'node:test';
 import { Graph } from './Graph.ts';
 
 scenario(
+  'Insert a node',
+  bdd => {
+    bdd
+      .given('a prepopulated graph', () => {
+        const graph = new Graph({
+          start(controller) {
+            controller.edit(({ insertNode }) => {
+              const person = insertNode('_:person-1');
+
+              person['@type'] = new Set(['Person']);
+              person['name'] = ['William Shakespeare'];
+              person['rawJSON'] = [{ '@type': '@json', '@value': { name: 'William Shakespeare' } }];
+            });
+          }
+        });
+
+        return graph;
+      })
+      .when('the nodes are queried', graph => graph.queryByIdentifier('_:person-1'))
+      .then('author should match', (_, outcome) => {
+        assert.partialDeepStrictEqual(outcome, {
+          '@id': '_:person-1',
+          '@type': new Set(['Person']),
+          name: ['William Shakespeare'],
+          rawJSON: [{ '@type': '@json', '@value': { name: 'William Shakespeare' } }]
+        });
+      });
+  },
+  NodeTest
+);
+
+scenario(
   'Simple relationship',
   bdd => {
     bdd
@@ -12,6 +44,8 @@ scenario(
           start(controller) {
             controller.edit(({ insertNode }) => {
               const play = insertNode('_:play-1');
+
+              assert.ok(controller.queryByIdentifier('_:play-1')); // Dirty read: after insert, node can be accessed immediately, however, content is not fully validated.
 
               play['@type'] = new Set(['Play']);
               play['name'] = ['Hamlet'];
