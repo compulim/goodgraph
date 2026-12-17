@@ -53,6 +53,13 @@ type GraphController = {
    * @returns "@id" and "identifier" of nodes affected by the edit, including removed ones.
    */
   edit(transactor: (transaction: GraphTransaction) => void): ReadonlySet<NodeIdentifier>;
+  /** Same as `Graph.getSortedPartIdentifiers()`. */
+  getSortedPartIdentifiers(
+    identifier: NodeIdentifier,
+    init?: GetSortedPartsInit | undefined
+  ): readonly (readonly NodeIdentifier[])[];
+  /** Same as `Graph.queryByIdentifier()`. */
+  queryByIdentifier(identifier: NodeIdentifier): Node | undefined;
 };
 
 type GraphUnderlyingSource = {
@@ -174,7 +181,11 @@ class Graph extends EventTarget {
       onTemporalChange: node => this.#onTemporalChange(node)
     };
 
-    graphSource.start({ edit: transactor => this.#edit(transactor) });
+    graphSource.start({
+      edit: transactor => this.#edit(transactor),
+      getSortedPartIdentifiers: (identifier, init) => this.getSortedPartIdentifiers(identifier, init),
+      queryByIdentifier: identifier => this.queryByIdentifier(identifier)
+    });
   }
 
   /** Maps "identifier" (alias) to "@id". */
