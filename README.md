@@ -1,6 +1,6 @@
 # `stargraph`
 
-An in-memory graph database shaped in JSON Linked Data format and focus heavily on performance and usability.
+An in-memory graph database built on JSON Linked Data and focus heavily on performance and usability.
 
 ## Decisions
 
@@ -18,13 +18,15 @@ An in-memory graph database shaped in JSON Linked Data format and focus heavily 
 
 ## How to use?
 
+```ts
+import { Graph } from 'stargraph';
+```
+
 ### Insert a node
 
 > A person named "William Shakespeare".
 
 ```ts
-import { Graph } from 'stargraph';
-
 const graph = new Graph({
   start(controller) {
     controller.edit(({ insertNode }) => {
@@ -181,7 +183,7 @@ const graph = new Graph({
 
 ## Behaviors
 
-### How transaction works
+### How transaction works?
 
 1. Nodes are unlocked for edit at the start of transaction, some values may be frozen and need to be replaced as a whole
 2. Validation failure will cause all edits in the transaction to be rolled back
@@ -210,8 +212,8 @@ const graph = new Graph({
 
 ## Contributions
 
-Like us? [Star](https://github.com/compulim/react-chain-of-responsibility/stargazers) us.
+Like us? [Star](https://github.com/compulim/stargraph/stargazers) us.
 
-Want to make it better? [File](https://github.com/compulim/react-chain-of-responsibility/issues) us an issue.
+Want to make it better? [File](https://github.com/compulim/stargraph/issues) us an issue.
 
-Don't like something you see? [Submit](https://github.com/compulim/react-chain-of-responsibility/pulls) a pull request.
+Don't like something you see? [Submit](https://github.com/compulim/stargraph/pulls) a pull request.
