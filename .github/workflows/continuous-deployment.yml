@@ -20,4 +20,4 @@ jobs:
       WORKFLOW_BOT_PRIVATE_KEY: ${{ secrets.WORKFLOW_BOT_PRIVATE_KEY }}
     uses: compulim/workflows/.github/workflows/continuous-deployment-oidc.yml@main
     with:
-      package-name: 'seabase'
+      package-name: 'goodgraph'

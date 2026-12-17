@@ -14,5 +14,5 @@ jobs:
         switch: [current]
     uses: compulim/workflows/.github/workflows/pull-request-validation.yml@main
     with:
-      package-name: 'seabase'
+      package-name: 'goodgraph'
       switch: ${{ matrix.switch }}

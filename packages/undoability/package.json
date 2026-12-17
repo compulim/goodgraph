@@ -5,13 +5,20 @@
   "description": "",
   "license": "MIT",
   "author": "",
+  "typings": "./dist/index.d.ts",
+  "main": "./dist/index.js",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "default": "./dist/index.js"
+      "import": {
+        "types": "./dist/index.d.mts",
+        "default": "./dist/index.mjs"
+      },
+      "require": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
     }
   },
-  "main": "./dist/index.js",
   "files": [
     "./*.js",
     "./dist/"
@@ -19,7 +26,7 @@
   "scripts": {
     "benchmark": "npm run benchmark:object && npm run benchmark:set && npm run benchmark:map && npm run benchmark:array",
     "benchmark:array": "node --expose-gc --max-semi-space-size=64 ./src/createUndoableArray.benchmark.ts",
-    "benchmark:map": "node --expose-gc --max-semi-space-size=64 ./src/createUndoableMap.benchmark.ts",
+    "benchmark:map": "node --expose-gc --max-semi-space-size=64 ./src/UndoableMap.benchmark.ts",
     "benchmark:object": "node --expose-gc --max-semi-space-size=64 ./src/createUndoable.benchmark.ts",
     "benchmark:set": "node --expose-gc --max-semi-space-size=64 ./src/createUndoableSet.benchmark.ts",
     "build": "tsup",
@@ -50,6 +57,5 @@
     "publint": "^0.3.25",
     "tsup": "^9.0.0",
     "typescript": "^6.0.3"
-  },
-  "typings": "./dist/index.d.ts"
+  }
 }
