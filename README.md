@@ -1,4 +1,4 @@
-# `stargraph`
+# `goodgraph`
 
 An in-memory graph database built on JSON Linked Data and focus heavily on performance and usability.
 
@@ -212,8 +212,8 @@ const graph = new Graph({
 
 ## Contributions
 
-Like us? [Star](https://github.com/compulim/stargraph/stargazers) us.
+Like us? [Star](https://github.com/compulim/goodgraph/stargazers) us.
 
-Want to make it better? [File](https://github.com/compulim/stargraph/issues) us an issue.
+Want to make it better? [File](https://github.com/compulim/goodgraph/issues) us an issue.
 
-Don't like something you see? [Submit](https://github.com/compulim/stargraph/pulls) a pull request.
+Don't like something you see? [Submit](https://github.com/compulim/goodgraph/pulls) a pull request.
