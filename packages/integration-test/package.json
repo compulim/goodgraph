@@ -38,6 +38,7 @@
   "devDependencies": {
     "@compulim/common": "^0.0.0-0",
     "@happy-dom/global-registrator": "^21.0.4",
+    "@testduet/given-when-then": "^0.1.0",
     "@tsconfig/strictest": "^2.0.9",
     "expect": "^30.5.2",
     "resolve-cwd": "^3.0.0",
