@@ -8,6 +8,8 @@ An in-memory graph database shaped in JSON Linked Data format and focus on UI pe
 - Synchronous transaction, dirty read, in-place write, automatic rollback on failure
 - Single permanent unique ID
 - Flat: nodes are referenced, never nested
+- Grouped-sort by parent and sorted by a single `temporal` property to support multiple parents
+- Sorted list is returned as a "2 level bins" to reduce need to revisit unmodified bins
 
 ## Ergonomics
 
