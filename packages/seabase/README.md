@@ -1,31 +1,27 @@
 # seabase
 
-An in-memory graph database shaped in JSON Linked Data format and focus on UI performance.
+An in-memory graph database shaped in JSON Linked Data format and focus heavily on performance and usability.
 
 ## Decisions
 
 - CA in CAP theorem: prioritize Consistent and Availability over Partitioning
 - Synchronous transaction, dirty read, in-place write, automatic rollback on failure
-- Single permanent unique ID
-- Flat: nodes are referenced, never nested
-- Grouped-sort by parent and sorted by a single `temporal` property to support multiple parents
-- Sorted list is returned as a "2 level bins" to reduce need to revisit unmodified bins
-
-## Ergonomics
-
-- Validate as soon as possible
+- Single permanent unique ID, multiple ephemeral unique alias
+- Flat: nodes are always referenced, never nested
+- Grouped-sort by parent and sorted by a single `temporal` value
+  - Sorted list is returned as a "2 level bins" to reduce need to revisit unmodified bins
+- Nodes are locked via `Proxy` and journaled for rollback, instead of `Object.freeze()` because frozen object requires expensive clone to modify
 - Auto-inversing: `hasPart` is automatically "fixed" when a new node is added to or remove from `isPartOf`, and vice versa for `isPartOf`
-- Children are sorted based on `temporal` (timestamp) property and returned as a 2D array
-- Each node can have multiple unique alias ID (`identifier`) and is modifiable, can only be used in query
-- Each node can have multiple parent nodes
+- Validate as soon as possible
 - All custom properties support multiple values
+- Each node can have multiple parents and can be cyclic
 
-## Transaction behavior
+## Transaction behaviors
 
-- Nodes are open for edit at the start of transaction, some values may be frozen and need to be replaced as a whole
-- Validation failure will cause all edits in the transaction to be rolled back
-- Validated immediately
-  - `@id` must be unique and permanent
+1. Nodes are unlocked for edit at the start of transaction, some values may be frozen and need to be replaced as a whole
+2. Validation failure will cause all edits in the transaction to be rolled back
+3. Validated immediately
+  - `@id` must be permanent
   - `identifier` must not equal to `@id`
   - `@type`, `hasPart`, `identifier`, `isPartOf` must be `Set`
   - All node identifiers must be https://, urn:, or starts with _: (blank node identifier)
@@ -33,18 +29,19 @@ An in-memory graph database shaped in JSON Linked Data format and focus on UI pe
     - boolean, number, string
     - Node reference (as blank node)
     - JSON literal
+  - All node references must not point to oneself
   - `temporal` must be date time in ISO format and not a duration
-- Insertion sort is run immediately after adding/removing child nodes or modifying `temporal` property
-- Validated at the end of transaction
+4. Insertion sort is run immediately after adding/removing child nodes or modifying `temporal` property
+5. Validated at the end of transaction
+  - `@id` and `identifier` must be unique
   - `@type` must have at least 1 value
-  - `identifier` must be unique
   - Referenced nodes in `hasPart` and `isPartOf` must exist (against `@id`)
   - Referenced nodes in custom property must exist (against `@id`)
   - JSON literals must be JSON serializable
-- Cloned at the end of transaction to protect against accidental changes
+6. Cloned at the end of transaction to own the input
   - Node references (blank nodes)
   - JSON literals
-- Everything is frozen at the end of the tranaction
+7. Everything is locked from editing at the end of the tranaction
 
 ## Insert a node
 
