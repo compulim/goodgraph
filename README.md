@@ -4,17 +4,17 @@ An in-memory graph database built on JSON Linked Data and focus heavily on perfo
 
 ## Decisions
 
-- CA in CAP theorem: prioritize Consistent and Availability over Partitioning
-- Synchronous transaction, dirty read, in-place write, automatic rollback on failure
-- Single permanent unique ID, multiple ephemeral unique alias
-- Flat: nodes are always referenced, never nested
-- Grouped-sort by parent and sorted by a single `temporal` value
-  - Sorted list is returned as a "2 level bins" to reduce need to revisit unmodified bins
-- Nodes are locked via `Proxy` and journaled for rollback, instead of `Object.freeze()` because frozen object requires expensive clone to modify
-- Auto-inversing: `hasPart` is automatically "fixed" when a new node is added to or remove from `isPartOf`, and vice versa for `isPartOf`
-- Fail-fast: validate as soon as possible
-- All custom properties support multiple values, no single value
-- Each node could belongs to multiple parents and could be cyclic
+- CAP theorem: prioritize Consistent and Availability over Partitioning
+- Directed graph: no self-referencing and no missing nodes
+- Transaction: synchronous, dirty read, in-place algorithm, temporal inconsistency, auto rollback
+- Identifier: single persistent unique identifier (`@id`), multiple ephemeral unique alias (`identifier`)
+- Flattened: nodes are always referenced by `@id`
+- Sorting: grouped by parent, sorted by a single `temporal` value, insertion sort, return as immutable 2D array
+- Immutability: all nodes and most properties are locked via `Proxy` and LKG is journaled, no `Object.freeze()`
+- Stability: stable instance after insert and before delete
+- Symmetric edge: `hasPart`/`isPartOf` is automatically inversed at earliest opportunity, multi-parent and cyclic is allowed
+- Fail-fast: validate as soon as possible while allowing temporal inconsistency
+- Plural values: most values are plural and ordered
 
 ## How to use?
 
@@ -188,7 +188,7 @@ const graph = new Graph({
 1. Nodes are unlocked for edit at the start of transaction, some values may be frozen and need to be replaced as a whole
 2. Validation failure will cause all edits in the transaction to be rolled back
 3. Validated immediately
-  - `@id` must be permanent
+  - `@id` must be persistent and unique across other nodes' `@id` property
   - `identifier` must not equal to `@id`
   - `@type`, `hasPart`, `identifier`, `isPartOf` must be `Set`
   - All node identifiers must be https://, urn:, or starts with _: (blank node identifier)

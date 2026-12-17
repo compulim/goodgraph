@@ -1486,3 +1486,47 @@ scenario(
   },
   NodeTest
 );
+
+scenario(
+  'stable instance after commit and before delete',
+  bdd => {
+    bdd
+      .given('a graph and a controller', createGraph)
+      .and('populated with a node', precondition => {
+        let nodeInsideEdit: Node | undefined;
+
+        precondition.controller.edit(({ insertNode }) => {
+          nodeInsideEdit = insertNode('_:conversation');
+
+          nodeInsideEdit['@type'] = new Set(['Conversation']);
+        });
+
+        return { ...precondition, nodeInsideEdit };
+      })
+      .when('queried', precondition => precondition.graph.queryByIdentifier('_:conversation'))
+      .then('should match the instance inside edit', (precondition, outcome) =>
+        assert.equal(precondition.nodeInsideEdit, outcome)
+      )
+      .when('deleted and reinserted', precondition => {
+        let nodeInsideEditAgain: Node | undefined;
+
+        precondition.controller.edit(({ deleteNode, insertNode }) => {
+          deleteNode('_:conversation');
+
+          nodeInsideEditAgain = insertNode('_:conversation');
+          nodeInsideEditAgain['@type'] = new Set(['Conversation']);
+        });
+
+        const queriedAgain = precondition.graph.queryByIdentifier('_:conversation');
+
+        return { nodeInsideEditAgain, queriedAgain };
+      })
+      .then('should not match previous instance', (precondition, outcome) =>
+        assert.notEqual(precondition.nodeInsideEdit, outcome.nodeInsideEditAgain)
+      )
+      .and('should match the instance inside second edit', (_, outcome) =>
+        assert.equal(outcome.nodeInsideEditAgain, outcome.queriedAgain)
+      );
+  },
+  NodeTest
+);
