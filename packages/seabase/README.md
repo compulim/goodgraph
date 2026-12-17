@@ -12,9 +12,9 @@ An in-memory graph database shaped in JSON Linked Data format and focus heavily 
   - Sorted list is returned as a "2 level bins" to reduce need to revisit unmodified bins
 - Nodes are locked via `Proxy` and journaled for rollback, instead of `Object.freeze()` because frozen object requires expensive clone to modify
 - Auto-inversing: `hasPart` is automatically "fixed" when a new node is added to or remove from `isPartOf`, and vice versa for `isPartOf`
-- Validate as soon as possible
-- All custom properties support multiple values
-- Each node can have multiple parents and can be cyclic
+- Fail-fast: validate as soon as possible
+- All custom properties support multiple values, no single value
+- Each node can belongs to multiple parents and can be cyclic
 
 ## Transaction behaviors
 
