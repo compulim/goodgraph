@@ -1403,3 +1403,86 @@ scenario(
   },
   NodeTest
 );
+
+scenario(
+  'controller should query the same as graph',
+  bdd => {
+    bdd
+      .given('a graph and a controller', createGraph)
+      .and('populated with a parent node with 2 children', precondition => {
+        precondition.controller.edit(({ insertNode }) => {
+          const conversation = insertNode('_:conversation');
+
+          conversation['@type'] = new Set(['Conversation']);
+          conversation.identifier = new Set(['urn:com-example:conversation']);
+
+          const message1 = insertNode('_:message-1');
+
+          message1['@type'] = new Set(['Message']);
+          message1.temporal = new Date('2026-12-02T00:00:00.000Z').toISOString();
+
+          const message2 = insertNode('_:message-2');
+
+          message2['@type'] = new Set(['Message']);
+          message2.temporal = new Date('2026-12-01T00:00:00.000Z').toISOString();
+
+          conversation.hasPart = new Set(['_:message-1', '_:message-2']);
+        });
+
+        return precondition;
+      })
+      .when('queryByIdentifier() is called on both controller and graph', ({ controller, graph }) => ({
+        fromController: controller.queryByIdentifier('urn:com-example:conversation'),
+        fromGraph: graph.queryByIdentifier('urn:com-example:conversation'),
+        notFoundFromController: controller.queryByIdentifier('_:not-found')
+      }))
+      .then('should return the same node', (_, { fromController, fromGraph }) => {
+        assert.ok(fromController);
+        assert.strictEqual(fromController, fromGraph);
+      })
+      .and('should return undefined if not found', (_, { notFoundFromController }) =>
+        assert.equal(notFoundFromController, undefined)
+      )
+      .when('getSortedPartIdentifiers() is called on both controller and graph', ({ controller, graph }) => ({
+        ascendingFromController: controller.getSortedPartIdentifiers('urn:com-example:conversation'),
+        ascendingFromGraph: graph.getSortedPartIdentifiers('urn:com-example:conversation'),
+        descendingFromController: controller.getSortedPartIdentifiers('_:conversation', {
+          ascending: false,
+          by: 'temporal'
+        }),
+        descendingFromGraph: graph.getSortedPartIdentifiers('_:conversation', { ascending: false, by: 'temporal' })
+      }))
+      .then('should return the same ascending result', (_, { ascendingFromController, ascendingFromGraph }) => {
+        assert.deepStrictEqual(ascendingFromController.flat(), ['_:message-2', '_:message-1']);
+        assert.strictEqual(ascendingFromController, ascendingFromGraph);
+      })
+      .and('should return the same descending result', (_, { descendingFromController, descendingFromGraph }) => {
+        assert.deepStrictEqual(descendingFromController.flat(), ['_:message-1', '_:message-2']);
+        assert.strictEqual(descendingFromController, descendingFromGraph);
+      })
+      .when('queryByIdentifier() is called on controller inside edit()', ({ controller }) => {
+        let temporal: string | undefined;
+
+        controller.edit(() => {
+          const message = controller.queryByIdentifier('_:message-2');
+
+          assert.ok(message);
+
+          message.temporal = new Date('2026-12-03T00:00:00.000Z').toISOString();
+          temporal = controller.queryByIdentifier('_:message-2')?.temporal;
+        });
+
+        return { temporal };
+      })
+      .then('should return writable node with dirty read', (_, { temporal }) =>
+        assert.equal(temporal, '2026-12-03T00:00:00.000Z')
+      )
+      .and('getSortedPartIdentifiers() on controller should reflect the change', ({ controller }) =>
+        assert.deepStrictEqual(controller.getSortedPartIdentifiers('_:conversation').flat(), [
+          '_:message-1',
+          '_:message-2'
+        ])
+      );
+  },
+  NodeTest
+);

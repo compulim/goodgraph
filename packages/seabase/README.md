@@ -1,13 +1,13 @@
 # seabase
 
-A graph database shaped in JSON Linked Data format.
+An in-memory graph database shaped in JSON Linked Data format and focus on UI performance.
 
-## Characteristics
+## Decisions
 
-- CA system in CAP theorem: prioritize Consistent and Availability over Partitioning
+- CA in CAP theorem: prioritize Consistent and Availability over Partitioning
 - Synchronous transaction, dirty read, in-place write, automatic rollback on failure
 - Single permanent unique ID
-- Flat: node edges are represented by reference, never nested
+- Flat: nodes are referenced, never nested
 
 ## Ergonomics
 
@@ -27,21 +27,49 @@ A graph database shaped in JSON Linked Data format.
   - `identifier` must not equal to `@id`
   - `@type`, `hasPart`, `identifier`, `isPartOf` must be `Set`
   - All node identifiers must be https://, urn:, or starts with _: (blank node identifier)
-  - All custom property values must be in an array and one of the type
+  - All custom property values must be an array containing values in one of the following types:
     - boolean, number, string
     - Node reference (as blank node)
     - JSON literal
   - `temporal` must be date time in ISO format and not a duration
+- Insertion sort is run immediately after adding/removing child nodes or modifying `temporal` property
 - Validated at the end of transaction
   - `@type` must have at least 1 value
   - `identifier` must be unique
-  - Referenced nodes in `hasPart` and `isPartOf` must exist
-  - Referenced nodes in custom property must exist
+  - Referenced nodes in `hasPart` and `isPartOf` must exist (against `@id`)
+  - Referenced nodes in custom property must exist (against `@id`)
   - JSON literals must be JSON serializable
-- Cloned at the end of transaction
+- Cloned at the end of transaction to protect against accidental changes
   - Node references (blank nodes)
   - JSON literals
-- Everything become frozen at the end of the tranaction
+- Everything is frozen at the end of the tranaction
+
+## Insert a node
+
+> A person named "William Shakespeare".
+
+```ts
+const graph = new Graph({
+  start(controller) {
+    controller.edit(({ insertNode }) => {
+      const person = insertNode('_:person-1');
+
+      person['@type'] = new Set(['Person']);
+      person['name'] = ['William Shakespeare'];
+      person['rawJSON'] = [{ '@type': '@json', '@value': { name: 'William Shakespeare' } }]; // JSON literal: @value is cloned and frozen after edit() ended.
+    });
+  }
+});
+
+const author = graph.queryByIdentifier('_:person-1');
+
+assert.partialDeepStrictEqual(author, {
+  '@id': '_:person-1',
+  '@type': new Set(['Person']),
+  name: ['William Shakespeare'],
+  rawJSON: [{ '@type': '@json', '@value': { name: 'William Shakespeare' } }]
+});
+```
 
 ## Simple relationship
 
@@ -55,7 +83,7 @@ const graph = new Graph({
     controller.edit(({ insertNode }) => {
       const play = insertNode('_:play-1'); // All ID must be https://, urn:, or starts with _: (blank node identifier).
 
-      assert.ok(graph.queryByIdentifier('_:play-1')); // Dirty read: after insert, node can be accessed immediately, however, content is not fully validated.
+      assert.ok(controller.queryByIdentifier('_:play-1')); // Dirty read: after insert, node can be accessed immediately, however, content is not fully validated.
 
       play['@type'] = new Set(['Play']); // All nodes must have at least one type.
       play['name'] = ['Hamlet']; // All custom property values must be container in an array.
@@ -163,12 +191,12 @@ const graph = new Graph({
       message1['text'] = ["Who\'s there?"];
       message1.isPartOf = new Set(['_:conversation-1']);
 
-      assert.deepEqual(graph.getSortedPartIdentifiers('_:conversation-1'), [['_:message-2', '_:message-1']]); // Message 2 is inserted before message 1.
+      assert.deepEqual(controller.getSortedPartIdentifiers('_:conversation-1'), [['_:message-2', '_:message-1']]); // Message 2 is inserted before message 1.
 
       message1.temporal = new Date('2026-12-01T00:00:00.000Z').toISOString();
       message2.temporal = new Date('2026-12-02T00:00:00.000Z').toISOString();
 
-      assert.deepEqual(graph.getSortedPartIdentifiers('_:conversation-1'), [['_:message-1', '_:message-2']]); // Sorted when `temporal` change.
+      assert.deepEqual(controller.getSortedPartIdentifiers('_:conversation-1'), [['_:message-1', '_:message-2']]); // Sorted when `temporal` change.
     });
   }
 });
