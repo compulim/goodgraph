@@ -1,8 +1,8 @@
-# seabase
+# stargraph
 
 An in-memory graph database shaped in JSON Linked Data format and focus heavily on performance and usability.
 
-## Decisions
+# Decisions
 
 - CA in CAP theorem: prioritize Consistent and Availability over Partitioning
 - Synchronous transaction, dirty read, in-place write, automatic rollback on failure
@@ -14,34 +14,9 @@ An in-memory graph database shaped in JSON Linked Data format and focus heavily 
 - Auto-inversing: `hasPart` is automatically "fixed" when a new node is added to or remove from `isPartOf`, and vice versa for `isPartOf`
 - Fail-fast: validate as soon as possible
 - All custom properties support multiple values, no single value
-- Each node can belongs to multiple parents and can be cyclic
+- Each node could belongs to multiple parents and could be cyclic
 
-## Transaction behaviors
-
-1. Nodes are unlocked for edit at the start of transaction, some values may be frozen and need to be replaced as a whole
-2. Validation failure will cause all edits in the transaction to be rolled back
-3. Validated immediately
-  - `@id` must be permanent
-  - `identifier` must not equal to `@id`
-  - `@type`, `hasPart`, `identifier`, `isPartOf` must be `Set`
-  - All node identifiers must be https://, urn:, or starts with _: (blank node identifier)
-  - All custom property values must be an array containing values in one of the following types:
-    - boolean, number, string
-    - Node reference (as blank node)
-    - JSON literal
-  - All node references must not point to oneself
-  - `temporal` must be date time in ISO format and not a duration
-4. Insertion sort is run immediately after adding/removing child nodes or modifying `temporal` property
-5. Validated at the end of transaction
-  - `@id` and `identifier` must be unique
-  - `@type` must have at least 1 value
-  - Referenced nodes in `hasPart` and `isPartOf` must exist (against `@id`)
-  - Referenced nodes in custom property must exist (against `@id`)
-  - JSON literals must be JSON serializable
-6. Cloned at the end of transaction to own the input
-  - Node references (blank nodes)
-  - JSON literals
-7. Everything is locked from editing at the end of the tranaction
+# How to use
 
 ## Insert a node
 
@@ -201,3 +176,30 @@ const graph = new Graph({
   }
 });
 ```
+
+## Transaction behaviors
+
+1. Nodes are unlocked for edit at the start of transaction, some values may be frozen and need to be replaced as a whole
+2. Validation failure will cause all edits in the transaction to be rolled back
+3. Validated immediately
+  - `@id` must be permanent
+  - `identifier` must not equal to `@id`
+  - `@type`, `hasPart`, `identifier`, `isPartOf` must be `Set`
+  - All node identifiers must be https://, urn:, or starts with _: (blank node identifier)
+  - All custom property values must be an array containing values in one of the following types:
+    - boolean, number, string
+    - Node reference (as blank node)
+    - JSON literal
+  - All node references must not point to oneself
+  - `temporal` must be date time in ISO format and not a duration
+4. Insertion sort is run immediately after adding/removing child nodes or modifying `temporal` property
+5. Validated at the end of transaction
+  - `@id` and `identifier` must be unique
+  - `@type` must have at least 1 value
+  - Referenced nodes in `hasPart` and `isPartOf` must exist (against `@id`)
+  - Referenced nodes in custom property must exist (against `@id`)
+  - JSON literals must be JSON serializable
+6. Cloned at the end of transaction to own the input
+  - Node references (blank nodes)
+  - JSON literals
+7. Everything is locked from editing at the end of the tranaction
