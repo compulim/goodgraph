@@ -188,26 +188,26 @@ const graph = new Graph({
 1. Nodes are unlocked for edit at the start of transaction, some values may be frozen and need to be replaced as a whole
 2. Validation failure will cause all edits in the transaction to be rolled back
 3. Validated immediately
-  - `@id` must be persistent and unique across other nodes' `@id` property
-  - `identifier` must not equal to `@id`
-  - `@type`, `hasPart`, `identifier`, `isPartOf` must be `Set`
-  - All node identifiers must be https://, urn:, or starts with _: (blank node identifier)
-  - All custom property values must be an array containing values in one of the following types:
-    - boolean, number, string
-    - Node reference (as blank node)
-    - JSON literal
-  - All node references must not point to oneself
-  - `temporal` must be date time in ISO format and not a duration
+   - `@id` must be persistent and unique across other nodes' `@id` property
+   - `identifier` must not equal to `@id`
+   - `@type`, `hasPart`, `identifier`, `isPartOf` must be `Set`
+   - All node identifiers must be https://, urn:, or starts with _: (blank node identifier)
+   - All custom property values must be an array containing values in one of the following types:
+      - boolean, number, string
+      - Node reference (as blank node)
+      - JSON literal
+   - All node references must not point to oneself
+   - `temporal` must be date time in ISO format and not a duration
 4. Insertion sort is run immediately after adding/removing child nodes or modifying `temporal` property
 5. Validated at the end of transaction
-  - `@id` and `identifier` must be unique
-  - `@type` must have at least 1 value
-  - Referenced nodes in `hasPart` and `isPartOf` must exist (against `@id`)
-  - Referenced nodes in custom property must exist (against `@id`)
-  - JSON literals must be JSON serializable
+   - `@id` and `identifier` must be unique
+   - `@type` must have at least 1 value
+   - Referenced nodes in `hasPart` and `isPartOf` must exist (against `@id`)
+   - Referenced nodes in custom property must exist (against `@id`)
+   - JSON literals must be JSON serializable
 6. Cloned at the end of transaction to own the input
-  - Node references (blank nodes)
-  - JSON literals
+   - Node references (blank nodes)
+   - JSON literals
 7. Everything is locked from editing at the end of the tranaction
 
 ## Contributions
