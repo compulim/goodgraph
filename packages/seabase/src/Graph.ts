@@ -183,8 +183,9 @@ class Graph extends EventTarget {
 
     graphSource.start({
       edit: transactor => this.#edit(transactor),
-      getSortedPartIdentifiers: (identifier, init) => this.getSortedPartIdentifiers(identifier, init),
-      queryByIdentifier: identifier => this.queryByIdentifier(identifier)
+      // Subclassing is not supported, private helpers are used so overrides of subclasses are skipped.
+      getSortedPartIdentifiers: (identifier, init) => this.#getSortedPartIdentifiers(identifier, init),
+      queryByIdentifier: identifier => this.#queryByIdentifier(identifier)
     });
   }
 
@@ -651,6 +652,10 @@ class Graph extends EventTarget {
    * @returns The node with either "@id" or "identifier" matching the passing argument, otherwise, `undefined` if not found.
    */
   queryByIdentifier(identifier: NodeIdentifier): Node | undefined {
+    return this.#queryByIdentifier(identifier);
+  }
+
+  #queryByIdentifier(identifier: NodeIdentifier): Node | undefined {
     identifier = parse(nodeIdentifierSchema, identifier);
 
     return this.#queryEntryByIdentifier(identifier)?.node;
@@ -672,6 +677,13 @@ class Graph extends EventTarget {
    * @returns "@id" of children in sorted order, use `flat()` to get a 1D array. Empty and not live if the node is not found.
    */
   getSortedPartIdentifiers(
+    identifier: NodeIdentifier,
+    init?: GetSortedPartsInit | undefined
+  ): readonly (readonly NodeIdentifier[])[] {
+    return this.#getSortedPartIdentifiers(identifier, init);
+  }
+
+  #getSortedPartIdentifiers(
     identifier: NodeIdentifier,
     init?: GetSortedPartsInit | undefined
   ): readonly (readonly NodeIdentifier[])[] {
