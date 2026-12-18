@@ -1,5 +1,11 @@
 import { createUndoable, type Undoable } from './createUndoable.ts';
-import { measureRetained, printHeader, runRetainedMemory, runScenarios, type Scenario } from './helper.benchmark.ts';
+import {
+  measureRetained,
+  printHeader,
+  runRetainedMemory,
+  runScenarios,
+  type Scenario
+} from '@compulim/common/helper.benchmark';
 import * as Symbol from './symbol.ts';
 
 // Run with "npm run benchmark:object", environment variables:
