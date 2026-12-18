@@ -1,8 +1,8 @@
 import { LastKnownGoodArray } from './Array.ts';
 import { checkpoint, restore, type CheckpointTarget } from './checkpoint.ts';
 import { measureRetained, printHeader, runRetainedMemory, runScenarios, type Scenario } from './helper.benchmark.ts';
-import { OrderedMap, UnorderedMap } from './Map.ts';
-import { OrderedSet, UnorderedSet } from './Set.ts';
+import { OrderedMap, StrictOrderedMap, UnorderedMap } from './Map.ts';
+import { OrderedSet, StrictOrderedSet, UnorderedSet } from './Set.ts';
 
 // Run with "npm run benchmark", environment variables:
 // - BENCHMARK_DURATION_MS: duration of each measurement, defaults to 150.
@@ -66,7 +66,8 @@ type MapImplementation = Implementation<Map<number, number>, readonly (readonly 
 const mapImplementations: readonly MapImplementation[] = [
   { create: initial => createFrozenHandle(new Map(initial), source => new Map(source)), name: BASELINE },
   { create: initial => createLastKnownGoodHandle(new UnorderedMap(initial)), name: 'UnorderedMap' },
-  { create: initial => createLastKnownGoodHandle(new OrderedMap(initial)), name: 'OrderedMap' }
+  { create: initial => createLastKnownGoodHandle(new OrderedMap(initial)), name: 'OrderedMap' },
+  { create: initial => createLastKnownGoodHandle(new StrictOrderedMap(initial)), name: 'StrictOrderedMap' }
 ];
 
 function createMapInitial(size: number): [number, number][] {
@@ -167,7 +168,8 @@ type SetImplementation = Implementation<Set<number>, readonly number[]>;
 const setImplementations: readonly SetImplementation[] = [
   { create: initial => createFrozenHandle(new Set(initial), source => new Set(source)), name: BASELINE },
   { create: initial => createLastKnownGoodHandle(new UnorderedSet(initial)), name: 'UnorderedSet' },
-  { create: initial => createLastKnownGoodHandle(new OrderedSet(initial)), name: 'OrderedSet' }
+  { create: initial => createLastKnownGoodHandle(new OrderedSet(initial)), name: 'OrderedSet' },
+  { create: initial => createLastKnownGoodHandle(new StrictOrderedSet(initial)), name: 'StrictOrderedSet' }
 ];
 
 const setScenarios: readonly Scenario<SetImplementation>[] = [

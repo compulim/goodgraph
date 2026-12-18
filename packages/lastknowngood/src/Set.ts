@@ -126,6 +126,8 @@ class UnorderedSet<T> extends Set<T> {
 
   [restore](): void {
     restoreJournal(this.#journal);
+    // eslint-disable-next-line @typescript-eslint/no-use-before-define
+    this instanceof StrictOrderedSet && reorder(this.#journal);
   }
 }
 
@@ -138,9 +140,18 @@ class UnorderedSet<T> extends Set<T> {
  */
 class OrderedSet<T> extends UnorderedSet<T> {}
 
+/**
+ * `Set` with checkpoint and restore, iteration order is kept on restore. Values of `initial` become the checkpointed
+ * values.
+ *
+ * Same as `OrderedSet`, except the order is fixed eagerly on `restore()` (O(n) if order changed), so native readers
+ * bypassing overridden methods (e.g. `structuredClone()`) also see the checkpointed order.
+ */
+class StrictOrderedSet<T> extends OrderedSet<T> {}
+
 for (const key of ['difference', 'intersection', 'symmetricDifference', 'union'] as const) {
   // Only override members supported by the platform, so the set has the same shape as a native set.
   Object.prototype.hasOwnProperty.call(Set.prototype, key) || Reflect.deleteProperty(UnorderedSet.prototype, key);
 }
 
-export { OrderedSet, UnorderedSet };
+export { OrderedSet, StrictOrderedSet, UnorderedSet };

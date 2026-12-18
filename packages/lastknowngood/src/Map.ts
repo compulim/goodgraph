@@ -142,6 +142,8 @@ class UnorderedMap<K, V> extends Map<K, V> {
 
   [restore](): void {
     restoreJournal(this.#journal);
+    // eslint-disable-next-line @typescript-eslint/no-use-before-define
+    this instanceof StrictOrderedMap && reorder(this.#journal);
   }
 }
 
@@ -154,9 +156,18 @@ class UnorderedMap<K, V> extends Map<K, V> {
  */
 class OrderedMap<K, V> extends UnorderedMap<K, V> {}
 
+/**
+ * `Map` with checkpoint and restore, iteration order is kept on restore. Entries of `initial` become the checkpointed
+ * entries.
+ *
+ * Same as `OrderedMap`, except the order is fixed eagerly on `restore()` (O(n) if order changed), so native readers
+ * bypassing overridden methods (e.g. `structuredClone()`) also see the checkpointed order.
+ */
+class StrictOrderedMap<K, V> extends OrderedMap<K, V> {}
+
 for (const key of ['getOrInsert', 'getOrInsertComputed'] as const) {
   // Only override members supported by the platform, so the map has the same shape as a native map.
   Object.prototype.hasOwnProperty.call(Map.prototype, key) || Reflect.deleteProperty(UnorderedMap.prototype, key);
 }
 
-export { OrderedMap, UnorderedMap };
+export { OrderedMap, StrictOrderedMap, UnorderedMap };
