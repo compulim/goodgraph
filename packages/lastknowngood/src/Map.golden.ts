@@ -43,12 +43,14 @@ scenario(
   'Golden stories of OrderedMap',
   bdd => {
     bdd
-      .given('a map of a = 1, b = 2, c = 3', () =>
-        new OrderedMap([
-          ['a', 1],
-          ['b', 2],
-          ['c', 3]
-        ])
+      .given(
+        'a map of a = 1, b = 2, c = 3',
+        () =>
+          new OrderedMap([
+            ['a', 1],
+            ['b', 2],
+            ['c', 3]
+          ])
       )
       .when('a is deleted, then restore() is called', map => {
         map.delete('a');
