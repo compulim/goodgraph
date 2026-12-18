@@ -5,7 +5,6 @@
   "description": "",
   "license": "MIT",
   "author": "",
-  "type": "commonjs",
   "exports": {
     ".": {
       "import": {

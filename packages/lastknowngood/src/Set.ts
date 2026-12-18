@@ -1,0 +1,146 @@
+import {
+  checkpointJournal,
+  createJournal,
+  remove,
+  removeAll,
+  reorder,
+  restoreJournal,
+  write,
+  type Journal,
+  type NativeOperations
+} from './journal.ts';
+import { checkpoint, restore } from './symbol.ts';
+
+// Original methods are used to modify the internal slot of the set, bypassing the overrides.
+const { add: setAdd, clear: setClear, delete: setDelete, forEach: setForEach, has: setHas } = Set.prototype;
+
+/** Values of a set are stored as keys of the journal, the value of every key is `true`. */
+const operations: NativeOperations<unknown, true> = {
+  clear: store => setClear.call(store),
+  delete: (store, key) => setDelete.call(store, key),
+  forEach: (store, callback) => setForEach.call(store, value => callback(true, value)),
+  get: () => true,
+  has: (store, key) => setHas.call(store, key),
+  set: (store, key) => setAdd.call(store, key)
+};
+
+/**
+ * `Set` with checkpoint and restore, iteration order is not kept on restore. Values of `initial` become the
+ * checkpointed values.
+ *
+ * - It is a genuine `Set`, all `Set` members work on the current values.
+ * - Changes made via `add()`, `delete()`, and `clear()` are tracked until `checkpoint()` or `restore()` is called.
+ * - Iteration order is same as a native `Set`, except after `restore()`: checkpointed values which were deleted are
+ *   restored to the end. Use `OrderedSet` to bring back the checkpointed order.
+ * - `checkpoint()` and `restore()` are O(changes), except `clear()` is O(n).
+ * - Calling `Set.prototype.add/delete/clear` directly on the set bypasses change tracking and is not supported.
+ */
+class UnorderedSet<T> extends Set<T> {
+  constructor(initial?: Iterable<T> | null | undefined) {
+    // Values are not passed to `Set`, otherwise, it will call the overridden `add()` before the journal is ready.
+    super();
+
+    if (initial !== null && typeof initial !== 'undefined') {
+      for (const value of initial) {
+        setAdd.call(this, value);
+      }
+    }
+
+    // eslint-disable-next-line @typescript-eslint/no-use-before-define
+    this.#journal = createJournal(this, operations as NativeOperations<T, true>, this instanceof OrderedSet);
+  }
+
+  #journal: Journal<T, true>;
+
+  override add(value: T): this {
+    write(this.#journal, value, true);
+
+    return this;
+  }
+
+  override clear(): void {
+    removeAll(this.#journal);
+  }
+
+  override delete(value: T): boolean {
+    return remove(this.#journal, value);
+  }
+
+  override entries(): SetIterator<[T, T]> {
+    reorder(this.#journal);
+
+    return super.entries();
+  }
+
+  override forEach(callbackfn: (value: T, value2: T, set: Set<T>) => void, thisArg?: unknown): void {
+    reorder(this.#journal);
+    super.forEach(callbackfn, thisArg);
+  }
+
+  override keys(): SetIterator<T> {
+    reorder(this.#journal);
+
+    return super.keys();
+  }
+
+  override values(): SetIterator<T> {
+    reorder(this.#journal);
+
+    return super.values();
+  }
+
+  override [Symbol.iterator](): SetIterator<T> {
+    reorder(this.#journal);
+
+    return super[Symbol.iterator]();
+  }
+
+  // Results of these set methods are ordered by this set.
+  override difference<U>(other: ReadonlySetLike<U>): Set<T> {
+    reorder(this.#journal);
+
+    return super.difference(other);
+  }
+
+  override intersection<U>(other: ReadonlySetLike<U>): Set<T & U> {
+    reorder(this.#journal);
+
+    return super.intersection(other);
+  }
+
+  override symmetricDifference<U>(other: ReadonlySetLike<U>): Set<T | U> {
+    reorder(this.#journal);
+
+    return super.symmetricDifference(other);
+  }
+
+  override union<U>(other: ReadonlySetLike<U>): Set<T | U> {
+    reorder(this.#journal);
+
+    return super.union(other);
+  }
+
+  [checkpoint](): void {
+    checkpointJournal(this.#journal);
+  }
+
+  [restore](): void {
+    restoreJournal(this.#journal);
+  }
+}
+
+/**
+ * `Set` with checkpoint and restore, iteration order is kept on restore. Values of `initial` become the checkpointed
+ * values.
+ *
+ * Same as `UnorderedSet`, except the checkpointed order is brought back after `restore()`. To do so, keys of the last
+ * checkpoint are kept (more memory), and if needed, the order is fixed on the next iteration (O(n)).
+ */
+class OrderedSet<T> extends UnorderedSet<T> {}
+
+for (const key of ['difference', 'intersection', 'symmetricDifference', 'union'] as const) {
+  // Only override members supported by the platform, so the set has the same shape as a native set.
+  Object.prototype.hasOwnProperty.call(Set.prototype, key) || Reflect.deleteProperty(UnorderedSet.prototype, key);
+}
+
+export { OrderedSet, UnorderedSet };

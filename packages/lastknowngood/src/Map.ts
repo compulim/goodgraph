@@ -1,0 +1,162 @@
+import {
+  checkpointJournal,
+  createJournal,
+  remove,
+  removeAll,
+  reorder,
+  restoreJournal,
+  write,
+  type Journal,
+  type NativeOperations
+} from './journal.ts';
+import { checkpoint, restore } from './symbol.ts';
+
+// Original methods are used to modify the internal slot of the map, bypassing the overrides.
+const {
+  clear: mapClear,
+  delete: mapDelete,
+  forEach: mapForEach,
+  get: mapGet,
+  has: mapHas,
+  set: mapSet
+} = Map.prototype;
+
+const operations: NativeOperations<unknown, unknown> = {
+  clear: store => mapClear.call(store),
+  delete: (store, key) => mapDelete.call(store, key),
+  forEach: (store, callback) => mapForEach.call(store, callback),
+  get: (store, key) => mapGet.call(store, key),
+  has: (store, key) => mapHas.call(store, key),
+  set: (store, key, value) => mapSet.call(store, key, value)
+};
+
+/**
+ * `Map` with checkpoint and restore, iteration order is not kept on restore. Entries of `initial` become the
+ * checkpointed entries.
+ *
+ * - It is a genuine `Map`, all `Map` members work on the current entries.
+ * - Changes made via `set()`, `delete()`, `clear()`, `getOrInsert()`, and `getOrInsertComputed()` are tracked until
+ *   `checkpoint()` or `restore()` is called. `getOrInsert()` and `getOrInsertComputed()` are only available if the
+ *   platform supports them.
+ * - Iteration order is same as a native `Map`, except after `restore()`: checkpointed keys which were deleted are
+ *   restored to the end. Use `OrderedMap` to bring back the checkpointed order.
+ * - `checkpoint()` and `restore()` are O(changes), except `clear()` is O(n).
+ * - Calling `Map.prototype.set/delete/clear` directly on the map bypasses change tracking and is not supported.
+ */
+class UnorderedMap<K, V> extends Map<K, V> {
+  constructor(initial?: Iterable<readonly [K, V]> | null | undefined) {
+    // Entries are not passed to `Map`, otherwise, it will call the overridden `set()` before the journal is ready.
+    super();
+
+    if (initial !== null && typeof initial !== 'undefined') {
+      for (const entry of initial) {
+        if (Object(entry) !== entry) {
+          throw new TypeError(`Iterator value ${String(entry)} is not an entry object`);
+        }
+
+        mapSet.call(this, entry[0], entry[1]);
+      }
+    }
+
+    // eslint-disable-next-line @typescript-eslint/no-use-before-define
+    this.#journal = createJournal(this, operations as NativeOperations<K, V>, this instanceof OrderedMap);
+  }
+
+  #journal: Journal<K, V>;
+
+  override clear(): void {
+    removeAll(this.#journal);
+  }
+
+  override delete(key: K): boolean {
+    return remove(this.#journal, key);
+  }
+
+  override entries(): MapIterator<[K, V]> {
+    reorder(this.#journal);
+
+    return super.entries();
+  }
+
+  override forEach(callbackfn: (value: V, key: K, map: Map<K, V>) => void, thisArg?: unknown): void {
+    reorder(this.#journal);
+    super.forEach(callbackfn, thisArg);
+  }
+
+  override getOrInsert(key: K, defaultValue: V): V {
+    if (mapHas.call(this, key)) {
+      return mapGet.call(this, key) as V;
+    }
+
+    write(this.#journal, key, defaultValue);
+
+    return defaultValue;
+  }
+
+  override getOrInsertComputed(key: K, callback: (key: K) => V): V {
+    if (typeof callback !== 'function') {
+      throw new TypeError('Callback is not a function.');
+    }
+
+    if (mapHas.call(this, key)) {
+      return mapGet.call(this, key) as V;
+    }
+
+    // Same as `Map.prototype.getOrInsertComputed`, `-0` is normalized before calling the callback.
+    const normalizedKey = (Object.is(key, -0) ? 0 : key) as K;
+    const value = callback(normalizedKey);
+
+    // The callback may have modified the map, the computed value always overwrites.
+    write(this.#journal, normalizedKey, value);
+
+    return value;
+  }
+
+  override keys(): MapIterator<K> {
+    reorder(this.#journal);
+
+    return super.keys();
+  }
+
+  override set(key: K, value: V): this {
+    write(this.#journal, key, value);
+
+    return this;
+  }
+
+  override values(): MapIterator<V> {
+    reorder(this.#journal);
+
+    return super.values();
+  }
+
+  override [Symbol.iterator](): MapIterator<[K, V]> {
+    reorder(this.#journal);
+
+    return super[Symbol.iterator]();
+  }
+
+  [checkpoint](): void {
+    checkpointJournal(this.#journal);
+  }
+
+  [restore](): void {
+    restoreJournal(this.#journal);
+  }
+}
+
+/**
+ * `Map` with checkpoint and restore, iteration order is kept on restore. Entries of `initial` become the checkpointed
+ * entries.
+ *
+ * Same as `UnorderedMap`, except the checkpointed order is brought back after `restore()`. To do so, keys of the last
+ * checkpoint are kept (more memory), and if needed, the order is fixed on the next iteration (O(n)).
+ */
+class OrderedMap<K, V> extends UnorderedMap<K, V> {}
+
+for (const key of ['getOrInsert', 'getOrInsertComputed'] as const) {
+  // Only override members supported by the platform, so the map has the same shape as a native map.
+  Object.prototype.hasOwnProperty.call(Map.prototype, key) || Reflect.deleteProperty(UnorderedMap.prototype, key);
+}
+
+export { OrderedMap, UnorderedMap };
