@@ -1,7 +1,7 @@
 /// <reference types="node" />
 
 import { Graph, type GraphController } from './Graph.ts';
-import { printHeader, runScenarios, type Scenario } from './helper.benchmark.ts';
+import { printHeader, runScenarios, type Scenario } from '@compulim/common/helper.benchmark.js';
 import { toJSONValue } from './toJSONValue.ts';
 
 // Run with "npm run benchmark:json-literal", environment variables:
