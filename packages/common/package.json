@@ -8,7 +8,7 @@
       "types": "./src/index.d.ts",
       "default": "./src/index.js"
     },
-    "./helper.benchmark": "./src/helper.benchmark.ts"
+    "./helper.benchmark.js": "./src/helper.benchmark.ts"
   },
   "license": "MIT",
   "author": "",

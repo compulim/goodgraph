@@ -5,7 +5,7 @@ import {
   runRetainedMemory,
   runScenarios,
   type Scenario
-} from '@compulim/common/helper.benchmark';
+} from '@compulim/common/helper.benchmark.js';
 import * as Symbol from './symbol.ts';
 
 // Run with "npm run benchmark:map", environment variables:
