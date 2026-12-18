@@ -62,7 +62,6 @@
   "author": "William Wong (https://github.com/compulim)",
   "devDependencies": {
     "@compulim/common": "^0.0.0-0",
-    "@compulim/sorted-bin": "0.0.0-0",
     "@compulim/test-harness": "^0.0.0-0",
     "@compulim/undoability": "0.0.0-0",
     "@happy-dom/global-registrator": "^21.0.4",
@@ -81,6 +80,7 @@
   "license": "MIT",
   "pinDependencies": {},
   "dependencies": {
+    "binsort": "0.1.0-main.202612180912.74c492d",
     "valibot": "^1.6.0"
   }
 }

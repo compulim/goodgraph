@@ -1,4 +1,4 @@
-import { SortedBin } from '@compulim/sorted-bin';
+import { BinSort } from 'binsort';
 import { Symbol as UndoableSymbol, UndoableUnorderedMap } from '@compulim/undoability';
 import { boolean, literal, object, optional, parse, type InferInput } from 'valibot';
 import assertAtIdNotUsed from './assertion/immediate/assertAtIdNotUsed.ts';
@@ -81,8 +81,8 @@ type SortedPart = {
  * Both ascending and descending lists are kept, so both orders are live views and CPU cheap, at the cost of 2x memory.
  */
 type SortedParts = {
-  readonly ascending: SortedBin<SortedPart, NodeIdentifier>;
-  readonly descending: SortedBin<SortedPart, NodeIdentifier>;
+  readonly ascending: BinSort<SortedPart, NodeIdentifier>;
+  readonly descending: BinSort<SortedPart, NodeIdentifier>;
   /** Maps "@id" of the child to the element in the sorted list, so it can be deleted. */
   readonly parts: Map<NodeIdentifier, SortedPart>;
 };
@@ -669,7 +669,7 @@ class Graph extends EventTarget {
    *   a different timestamp, changing "temporal" to the same timestamp (e.g. absent to `0`) does not change the order
    * - Inside `edit()`, changes made so far are visible (dirty read)
    *
-   * The result is a live, read-only view, it reflects subsequent changes, use `getKey()` of `@compulim/sorted-bin` to
+   * The result is a live, read-only view, it reflects subsequent changes, use `getKey()` of `binsort` to
    * check if it is changed.
    *
    * @param identifier "@id" or "identifier" of the parent node
@@ -748,8 +748,8 @@ function mapSortedPart(part: SortedPart): NodeIdentifier {
 
 function createSortedParts(): SortedParts {
   return {
-    ascending: new SortedBin(compareSortedPartAscending, { mapper: mapSortedPart }),
-    descending: new SortedBin(compareSortedPartDescending, { mapper: mapSortedPart }),
+    ascending: new BinSort(compareSortedPartAscending, { mapper: mapSortedPart }),
+    descending: new BinSort(compareSortedPartDescending, { mapper: mapSortedPart }),
     parts: new Map()
   };
 }

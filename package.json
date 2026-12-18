@@ -27,7 +27,6 @@
     "packages/common",
     "packages/test-harness",
     "packages/undoability",
-    "packages/sorted-bin",
     "packages/goodgraph",
     "packages/integration-test",
     "packages/pages"

@@ -6,9 +6,9 @@ Children node identifiers can be retrieved as a sorted list, given its parent no
 
 ## Technical design
 
-In general, children are sorted by insertion sort by the `sorted-bin` package.
+In general, children are sorted by insertion sort by the `binsort` package.
 
-Every (parent) node contains a private member of sorted children list (`SortedBin` object). The newly added/removed child nodes are inserted to and removed from the internal list immediately, as `hasPart`/`isPartOf` are auto-inversed immediately.
+Every (parent) node contains a private member of sorted children list (`BinSort` object). The newly added/removed child nodes are inserted to and removed from the internal list immediately, as `hasPart`/`isPartOf` are auto-inversed immediately.
 
 When the child node is being edited, it need to be removed from the internal list (with previous `temporal` value), and then re-added to the list with a new `temporal` value. The delete must return `true`, otherwise, there is an inconsistency. If the new `temporal` is the same timestamp as before (e.g. absent and Unix epoch are both `0`), the child is kept in place.
 
@@ -24,12 +24,12 @@ The element in the list looks like:
 
 Changes made to the internal lists during `edit()` are journaled. If `edit()` failed, they are reverted in reverse order.
 
-The `graph.getSortedPartIdentifiers()` is more-or-less return of the `SortedBin.values()`, which is a 2D array, but only contains the `@id`. Use the mapper function in `sorted-bin` package.
+The `graph.getSortedPartIdentifiers()` is more-or-less return of the `BinSort.values()`, which is a 2D array, but only contains the `@id`. Use the mapper function in `binsort` package.
 
-To make descending order CPU cheap, every (parent) node keeps a second sorted list in descending order (exact reverse of the ascending list, including children with same `temporal`), at the cost of 2x memory. Both lists are updated together. `graph.getSortedPartIdentifiers()` returns `SortedBin.values()` of the list matching `ascending`, so both orders are live, read-only views.
+To make descending order CPU cheap, every (parent) node keeps a second sorted list in descending order (exact reverse of the ascending list, including children with same `temporal`), at the cost of 2x memory. Both lists are updated together. `graph.getSortedPartIdentifiers()` returns `BinSort.values()` of the list matching `ascending`, so both orders are live, read-only views.
 
 ```ts
-const sortedBin = new SortedBin<
+const binSort = new BinSort<
   {
     readonly '@id': NodeIdentifier;
     readonly temporalNumber: number;
@@ -44,12 +44,12 @@ const sortedBin = new SortedBin<
   }
 );
 
-sortedBin.add({
+binSort.add({
   '@id': '_:message-1',
   temporalNumber: 1796083200000 // 2026-12-01T00:00:00.000Z
 });
 
-sortedBin.add({
+binSort.add({
   '@id': '_:message-2',
   temporalNumber: 1796169600000 // 2026-12-02T00:00:00.000Z
 });
