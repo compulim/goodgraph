@@ -1,4 +1,5 @@
 import { scenario } from '@testduet/given-when-then';
+import assert from 'assert';
 import { expect } from 'expect';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { checkpoint, restore } from './checkpoint.ts';
@@ -16,42 +17,50 @@ scenario(
       .then('should read 1 and 2', set => {
         expect(set.has(1)).toBe(true);
         expect(set.has(2)).toBe(true);
-        expect(Array.from(set.values())).toEqual([1, 2]);
+        expect(Array.from(set)).toEqual([1, 2]);
       })
       .when('checkpoint() is called', set => checkpoint(set))
       .then('should read 1 and 2', set => {
         expect(set.has(1)).toBe(true);
         expect(set.has(2)).toBe(true);
         expect(set.has(3)).toBe(false);
-        expect(Array.from(set.values())).toEqual([1, 2]);
+        expect(Array.from(set)).toEqual([1, 2]);
       })
       .when('restore() is called without changes', set => restore(set))
       .then('should read 1 and 2', set => {
         expect(set.has(1)).toBe(true);
         expect(set.has(2)).toBe(true);
         expect(set.has(3)).toBe(false);
-        expect(Array.from(set.values())).toEqual([1, 2]);
+        expect(Array.from(set)).toEqual([1, 2]);
       })
-      .when('2 is deleted', set => set.delete(2))
+      .when('1 is deleted', set => set.delete(1))
       .then('should read 1 only', set => {
-        expect(set.has(1)).toBe(true);
-        expect(set.has(2)).toBe(false);
+        expect(set.has(1)).toBe(false);
+        expect(set.has(2)).toBe(true);
         expect(set.has(3)).toBe(false);
-        expect(Array.from(set.values())).toEqual([1]);
+        expect(Array.from(set)).toEqual([2]);
       })
       .when('3 is added', set => set.add(3))
       .then('should read 1 and 3', set => {
-        expect(set.has(1)).toBe(true);
-        expect(set.has(2)).toBe(false);
+        expect(set.has(1)).toBe(false);
+        expect(set.has(2)).toBe(true);
         expect(set.has(3)).toBe(true);
-        expect(Array.from(set.values())).toEqual([1, 3]);
+        expect(Array.from(set)).toEqual([2, 3]);
       })
       .when('restore() is called', set => restore(set))
       .then('should revert back to the last checkpoint', set => {
         expect(set.has(1)).toBe(true);
         expect(set.has(2)).toBe(true);
         expect(set.has(3)).toBe(false);
-        expect(Array.from(set.values()).sort()).toEqual([1, 2]);
+        expect(Array.from(set)).toEqual([2, 1]); // We ignore order, [2, 1] is good.
+      })
+      .when('add(4) is called', set => set.add(4))
+      .then('should append 4', set => {
+        expect(set.has(1)).toBe(true);
+        expect(set.has(2)).toBe(true);
+        expect(set.has(3)).toBe(false);
+        expect(set.has(4)).toBe(true);
+        assert.deepEqual(Array.from(set), [2, 1, 4]); // We ignore order, [2, 1, 4] is good.
       });
 
     bdd
