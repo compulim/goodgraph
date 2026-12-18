@@ -1,5 +1,5 @@
 import { scenario } from '@testduet/given-when-then';
-import { expect } from 'expect';
+import assert from 'node:assert';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { checkpoint, restore } from './checkpoint.ts';
 import { OrderedSet, UnorderedSet } from './Set.ts';
@@ -34,7 +34,7 @@ function fuzz(ordered: boolean, seed: number): string[] {
 
     if (operation < 40) {
       label = `add(${value})`;
-      expect(set.add(value)).toBe(set);
+      assert.equal(set.add(value), set);
       native.add(value);
     } else if (operation < 75) {
       label = `delete(${value})`;
@@ -80,24 +80,27 @@ for (const [name, SetClass] of [
         .given('a set of 1, 2, 3', () => new SetClass([1, 2, 3]))
         .when('it is read', () => {})
         .then('should be a genuine Set', set => {
-          expect(set).toBeInstanceOf(Set);
-          expect(set).toBeInstanceOf(UnorderedSet);
-          expect(Object.prototype.toString.call(set)).toBe('[object Set]');
+          assert.ok(set instanceof Set);
+          assert.ok(set instanceof UnorderedSet);
+          assert.equal(Object.prototype.toString.call(set), '[object Set]');
         })
         .and('Set.prototype methods should read the values', set => {
-          expect(Set.prototype.has.call(set, 2)).toBe(true);
-          expect(Array.from(Set.prototype.values.call(set))).toEqual([1, 2, 3]);
-          expect(Reflect.get(Set.prototype, 'size', set)).toBe(3);
+          assert.equal(Set.prototype.has.call(set, 2), true);
+          assert.deepEqual(Array.from(Set.prototype.values.call(set)), [1, 2, 3]);
+          assert.equal(Reflect.get(Set.prototype, 'size', set), 3);
         })
         .and('should iterate via all iterators', set => {
-          expect([...set]).toEqual([1, 2, 3]);
-          expect([...set.keys()]).toEqual([1, 2, 3]);
-          expect([...set.values()]).toEqual([1, 2, 3]);
-          expect([...set.entries()]).toEqual([
-            [1, 1],
-            [2, 2],
-            [3, 3]
-          ]);
+          assert.deepEqual([...set], [1, 2, 3]);
+          assert.deepEqual([...set.keys()], [1, 2, 3]);
+          assert.deepEqual([...set.values()], [1, 2, 3]);
+          assert.deepEqual(
+            [...set.entries()],
+            [
+              [1, 1],
+              [2, 2],
+              [3, 3]
+            ]
+          );
         })
         .and('forEach() should pass value, value, set, and thisArg', set => {
           const calls: unknown[] = [];
@@ -107,7 +110,7 @@ for (const [name, SetClass] of [
             calls.push([value, value2, target === set, this === thisArg]);
           }, thisArg);
 
-          expect(calls).toEqual([
+          assert.deepEqual(calls, [
             [1, 1, true, true],
             [2, 2, true, true],
             [3, 3, true, true]
@@ -117,14 +120,14 @@ for (const [name, SetClass] of [
           const native = new Set([1, 2, 3]);
 
           for (const other of [new Set([4]), new Set([3, 2]), new Set([3, 2, 1, 0]), new Set([3, 4])]) {
-            expect([...set.union(other)]).toEqual([...native.union(other)]);
-            expect([...set.intersection(other)]).toEqual([...native.intersection(other)]);
-            expect([...set.difference(other)]).toEqual([...native.difference(other)]);
-            expect([...set.symmetricDifference(other)]).toEqual([...native.symmetricDifference(other)]);
+            assert.deepEqual([...set.union(other)], [...native.union(other)]);
+            assert.deepEqual([...set.intersection(other)], [...native.intersection(other)]);
+            assert.deepEqual([...set.difference(other)], [...native.difference(other)]);
+            assert.deepEqual([...set.symmetricDifference(other)], [...native.symmetricDifference(other)]);
           }
 
-          expect(set.isSubsetOf(new Set([1, 2, 3, 4]))).toBe(true);
-          expect(new Set([1]).isSubsetOf(set)).toBe(true);
+          assert.equal(set.isSubsetOf(new Set([1, 2, 3, 4])), true);
+          assert.equal(new Set([1]).isSubsetOf(set), true);
         });
 
       bdd
@@ -135,9 +138,9 @@ for (const [name, SetClass] of [
           restore(set);
         })
         .then('should have +0 and NaN', set => {
-          expect(Object.is([...set][0], 0) || Object.is([...set][1], 0)).toBe(true);
-          expect(set.has(NaN)).toBe(true);
-          expect(set.size).toBe(2);
+          assert.equal(Object.is([...set][0], 0) || Object.is([...set][1], 0), true);
+          assert.equal(set.has(NaN), true);
+          assert.equal(set.size, 2);
         });
 
       bdd
@@ -147,7 +150,10 @@ for (const [name, SetClass] of [
           set.delete(1);
           restore(set);
         })
-        .then('should restore to values passed to the constructor', set => expect([...set].sort()).toEqual([1, 2, 3]));
+        .then('should restore to values passed to the constructor', set =>
+          // UnorderedSet ignores order, [2, 3, 1] is good.
+          assert.deepEqual([...set], SetClass === OrderedSet ? [1, 2, 3] : [2, 3, 1])
+        );
 
       bdd
         .given('a set of 1, 2, 3', () => new SetClass([1, 2, 3]))
@@ -156,7 +162,7 @@ for (const [name, SetClass] of [
           set.add(9);
           restore(set);
         })
-        .then('should restore all values', set => expect([...set].sort()).toEqual([1, 2, 3]));
+        .then('should restore all values', set => assert.deepEqual([...set], [1, 2, 3]));
 
       bdd
         .given('a set of 1, 2, 3', () => new SetClass([1, 2, 3]))
@@ -166,31 +172,33 @@ for (const [name, SetClass] of [
           checkpoint(set);
           restore(set);
         })
-        .then('should keep the order at checkpoint', set => expect([...set]).toEqual([2, 3, 1]));
+        .then('should keep the order at checkpoint', set => assert.deepEqual([...set], [2, 3, 1]));
 
       bdd
         .given('nothing', () => {})
         .when('it is read', () => {})
         .then('constructor should throw on non-iterable as native', () => {
-          expect(() => new Set(1 as unknown as number[])).toThrow(TypeError);
-          expect(() => new SetClass(1 as unknown as number[])).toThrow(TypeError);
+          assert.throws(() => new Set(1 as unknown as number[]), TypeError);
+          assert.throws(() => new SetClass(1 as unknown as number[]), TypeError);
         })
         .and('constructor should accept null and undefined', () => {
-          expect(new SetClass(null).size).toBe(0);
-          expect(new SetClass(undefined).size).toBe(0);
+          assert.equal(new SetClass(null).size, 0);
+          assert.equal(new SetClass(undefined).size, 0);
         })
         .and('operations should be exposed via global symbols', () => {
-          expect(typeof Reflect.get(SetClass.prototype, Symbol.for('@compulim/lastknowngood/checkpoint'))).toBe(
+          assert.equal(
+            typeof Reflect.get(SetClass.prototype, Symbol.for('@compulim/lastknowngood/checkpoint')),
             'function'
           );
-          expect(typeof Reflect.get(SetClass.prototype, Symbol.for('@compulim/lastknowngood/restore'))).toBe(
+          assert.equal(
+            typeof Reflect.get(SetClass.prototype, Symbol.for('@compulim/lastknowngood/restore')),
             'function'
           );
         })
         .and('operations called on other objects should throw TypeError', () => {
           const operation = Reflect.get(SetClass.prototype, Symbol.for('@compulim/lastknowngood/checkpoint'));
 
-          expect(() => operation.call(new Set())).toThrow(TypeError);
+          assert.throws(() => operation.call(new Set()), TypeError);
         });
 
       bdd
@@ -200,7 +208,7 @@ for (const [name, SetClass] of [
           ['2,000 random operations with seed 2', () => fuzz(SetClass === OrderedSet, 2)],
           ['2,000 random operations with seed 3', () => fuzz(SetClass === OrderedSet, 3)]
         ])
-        .then('should behave the same as native Set', (_, mismatches) => expect(mismatches).toEqual([]));
+        .then('should behave the same as native Set', (_, mismatches) => assert.deepEqual(mismatches, []));
     },
     facility
   );
@@ -223,16 +231,16 @@ scenario(
         set.add(6);
         restore(set);
       })
-      .then('should iterate in checkpointed order', set => expect([...set]).toEqual([1, 2, 3, 4, 5]))
+      .then('should iterate in checkpointed order', set => assert.deepEqual([...set], [1, 2, 3, 4, 5]))
       .and('union() should be in checkpointed order', set =>
-        expect([...set.union(new Set([0]))]).toEqual([1, 2, 3, 4, 5, 0])
+        assert.deepEqual([...set.union(new Set([0]))], [1, 2, 3, 4, 5, 0])
       )
       .and('forEach() should be in checkpointed order', set => {
         const values: number[] = [];
 
         set.forEach(value => values.push(value));
 
-        expect(values).toEqual([1, 2, 3, 4, 5]);
+        assert.deepEqual(values, [1, 2, 3, 4, 5]);
       });
 
     bdd
@@ -252,7 +260,7 @@ scenario(
         set.add(1);
       })
       .then('should iterate as if the order was restored immediately', set =>
-        expect([...set]).toEqual([2, 4, 5, 6, 1])
+        assert.deepEqual([...set], [2, 4, 5, 6, 1])
       );
 
     bdd
@@ -271,7 +279,7 @@ scenario(
         set.delete(1);
         restore(set);
       })
-      .then('should iterate in checkpointed order', set => expect([...set]).toEqual([1, 2, 3, 4, 5, 6]));
+      .then('should iterate in checkpointed order', set => assert.deepEqual([...set], [1, 2, 3, 4, 5, 6]));
 
     bdd
       .given('a subclass of OrderedSet', () => {
@@ -283,7 +291,7 @@ scenario(
         set.delete(1);
         restore(set);
       })
-      .then('should keep iteration order', set => expect([...set]).toEqual([1, 2, 3]));
+      .then('should keep iteration order', set => assert.deepEqual([...set], [1, 2, 3]));
   },
   facility
 );
@@ -297,8 +305,10 @@ scenario(
         set.delete(1);
         restore(set);
       })
-      .then('should restore 1 to the end', set => expect([...set]).toEqual([2, 3, 1]))
-      .and('should not be an OrderedSet', set => expect(set).not.toBeInstanceOf(OrderedSet));
+      .then('should restore 1 to the end', set => assert.deepEqual([...set], [2, 3, 1])) // We ignore order, [2, 3, 1] is good.
+      .and('should not be an OrderedSet', set => assert.ok(!(set instanceof OrderedSet)))
+      .when('4 is added', set => set.add(4))
+      .then('should append 4', set => assert.deepEqual([...set], [2, 3, 1, 4])); // We ignore order, [2, 3, 1, 4] is good.
   },
   facility
 );

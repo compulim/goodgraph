@@ -1,5 +1,5 @@
 import { scenario } from '@testduet/given-when-then';
-import { expect } from 'expect';
+import assert from 'node:assert';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { checkpoint, restore } from './checkpoint.ts';
 import { OrderedMap, UnorderedMap } from './Map.ts';
@@ -17,22 +17,32 @@ scenario(
 
         return map;
       })
-      .when('a is updated, b is deleted, and c is added', map => {
-        map.set('a', 10);
-        map.delete('b');
+      .when('a is deleted, b is updated, and c is added', map => {
+        map.delete('a');
+        map.set('b', 20);
         map.set('c', 3);
       })
       .then('should read the changes', map =>
-        expect(Array.from(map)).toEqual([
-          ['a', 10],
+        assert.deepEqual(Array.from(map), [
+          ['b', 20],
           ['c', 3]
         ])
       )
       .when('restore() is called', map => restore(map))
       .then('should revert back to the last checkpoint', map =>
-        expect(Array.from(map).sort()).toEqual([
+        // We ignore order, [b, a] is good.
+        assert.deepEqual(Array.from(map), [
+          ['b', 2],
+          ['a', 1]
+        ])
+      )
+      .when('d is added', map => map.set('d', 4))
+      .then('should append d', map =>
+        // We ignore order, [b, a, d] is good.
+        assert.deepEqual(Array.from(map), [
+          ['b', 2],
           ['a', 1],
-          ['b', 2]
+          ['d', 4]
         ])
       );
   },
@@ -57,7 +67,7 @@ scenario(
         restore(map);
       })
       .then('should restore the iteration order', map =>
-        expect(Array.from(map)).toEqual([
+        assert.deepEqual(Array.from(map), [
           ['a', 1],
           ['b', 2],
           ['c', 3]

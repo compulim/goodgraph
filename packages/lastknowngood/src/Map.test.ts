@@ -1,5 +1,5 @@
 import { scenario } from '@testduet/given-when-then';
-import { expect } from 'expect';
+import assert from 'node:assert';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { checkpoint, restore } from './checkpoint.ts';
 import { OrderedMap, UnorderedMap } from './Map.ts';
@@ -52,7 +52,7 @@ function fuzz(ordered: boolean, seed: number): string[] {
 
     if (operation < 45) {
       label = `set(${key}, ${value})`;
-      expect(map.set(key, value)).toBe(map);
+      assert.equal(map.set(key, value), map);
       native.set(key, value);
     } else if (operation < 75) {
       label = `delete(${key})`;
@@ -99,20 +99,20 @@ for (const [name, MapClass] of [
         .given('a map of a, b, c', () => new MapClass(ABC))
         .when('it is read', () => {})
         .then('should be a genuine Map', map => {
-          expect(map).toBeInstanceOf(Map);
-          expect(map).toBeInstanceOf(UnorderedMap);
-          expect(Object.prototype.toString.call(map)).toBe('[object Map]');
+          assert.ok(map instanceof Map);
+          assert.ok(map instanceof UnorderedMap);
+          assert.equal(Object.prototype.toString.call(map), '[object Map]');
         })
         .and('Map.prototype methods should read the entries', map => {
-          expect(Map.prototype.get.call(map, 'b')).toBe(2);
-          expect(Array.from(Map.prototype.keys.call(map))).toEqual(['a', 'b', 'c']);
-          expect(Reflect.get(Map.prototype, 'size', map)).toBe(3);
+          assert.equal(Map.prototype.get.call(map, 'b'), 2);
+          assert.deepEqual(Array.from(Map.prototype.keys.call(map)), ['a', 'b', 'c']);
+          assert.equal(Reflect.get(Map.prototype, 'size', map), 3);
         })
         .and('should iterate via all iterators', map => {
-          expect([...map]).toEqual(ABC);
-          expect([...map.entries()]).toEqual(ABC);
-          expect([...map.keys()]).toEqual(['a', 'b', 'c']);
-          expect([...map.values()]).toEqual([1, 2, 3]);
+          assert.deepEqual([...map], ABC);
+          assert.deepEqual([...map.entries()], ABC);
+          assert.deepEqual([...map.keys()], ['a', 'b', 'c']);
+          assert.deepEqual([...map.values()], [1, 2, 3]);
         })
         .and('forEach() should pass value, key, map, and thisArg', map => {
           const calls: unknown[] = [];
@@ -122,7 +122,7 @@ for (const [name, MapClass] of [
             calls.push([value, key, target === map, this === thisArg]);
           }, thisArg);
 
-          expect(calls).toEqual([
+          assert.deepEqual(calls, [
             [1, 'a', true, true],
             [2, 'b', true, true],
             [3, 'c', true, true]
@@ -137,7 +137,7 @@ for (const [name, MapClass] of [
           map.set('b', 2);
           restore(map);
         })
-        .then('should keep the entries and order', map => expect([...map]).toEqual(ABC));
+        .then('should keep the entries and order', map => assert.deepEqual([...map], ABC));
 
       bdd
         .given('a map of a, b, c', () => new MapClass(ABC))
@@ -147,7 +147,19 @@ for (const [name, MapClass] of [
           map.delete('b');
           restore(map);
         })
-        .then('should restore to entries passed to the constructor', map => expect([...map].sort()).toEqual(ABC));
+        .then('should restore to entries passed to the constructor', map =>
+          // UnorderedMap ignores order, [a, c, b] is good.
+          assert.deepEqual(
+            [...map],
+            MapClass === OrderedMap
+              ? ABC
+              : [
+                  ['a', 1],
+                  ['c', 3],
+                  ['b', 2]
+                ]
+          )
+        );
 
       bdd
         .given('a map of a, b, c', () => new MapClass(ABC))
@@ -156,7 +168,7 @@ for (const [name, MapClass] of [
           map.set('z', 26);
           restore(map);
         })
-        .then('should restore all entries', map => expect([...map].sort()).toEqual(ABC));
+        .then('should restore all entries', map => assert.deepEqual([...map], ABC));
 
       bdd
         .given('a map with undefined value', () => new MapClass<string, undefined | number>([['a', undefined]]))
@@ -165,8 +177,8 @@ for (const [name, MapClass] of [
           restore(map);
         })
         .then('should have the key with undefined value', map => {
-          expect(map.has('a')).toBe(true);
-          expect(map.get('a')).toBeUndefined();
+          assert.equal(map.has('a'), true);
+          assert.strictEqual(map.get('a'), undefined);
         });
 
       bdd
@@ -175,21 +187,21 @@ for (const [name, MapClass] of [
           map.delete(0);
           restore(map);
         })
-        .then('should have key +0', map => expect(Object.is([...map.keys()][0], 0)).toBe(true));
+        .then('should have key +0', map => assert.equal(Object.is([...map.keys()][0], 0), true));
 
       bdd
         .given('nothing', () => {})
         .when('it is read', () => {})
         .then('constructor should throw on non-entry as native', () => {
-          expect(() => new Map([1] as unknown as Entry[])).toThrow(TypeError);
-          expect(() => new MapClass([1] as unknown as Entry[])).toThrow(TypeError);
+          assert.throws(() => new Map([1] as unknown as Entry[]), TypeError);
+          assert.throws(() => new MapClass([1] as unknown as Entry[]), TypeError);
         })
         .and('constructor should accept null and undefined', () => {
-          expect(new MapClass(null).size).toBe(0);
-          expect(new MapClass(undefined).size).toBe(0);
+          assert.equal(new MapClass(null).size, 0);
+          assert.equal(new MapClass(undefined).size, 0);
         })
         .and('getOrInsert() should only exist if supported by the platform', () =>
-          expect('getOrInsert' in MapClass.prototype).toBe('getOrInsert' in Map.prototype)
+          assert.equal('getOrInsert' in MapClass.prototype, 'getOrInsert' in Map.prototype)
         );
 
       bdd
@@ -199,7 +211,7 @@ for (const [name, MapClass] of [
           ['2,000 random operations with seed 2', () => fuzz(MapClass === OrderedMap, 2)],
           ['2,000 random operations with seed 3', () => fuzz(MapClass === OrderedMap, 3)]
         ])
-        .then('should behave the same as native Map', (_, mismatches) => expect(mismatches).toEqual([]));
+        .then('should behave the same as native Map', (_, mismatches) => assert.deepEqual(mismatches, []));
     },
     facility
   );
@@ -224,10 +236,10 @@ scenario(
         restore(map);
       })
       .then('should iterate in checkpointed order', map => {
-        expect([...map]).toEqual(ABC);
-        expect([...map.keys()]).toEqual(['a', 'b', 'c']);
-        expect([...map.values()]).toEqual([1, 2, 3]);
-        expect([...map.entries()]).toEqual(ABC);
+        assert.deepEqual([...map], ABC);
+        assert.deepEqual([...map.keys()], ['a', 'b', 'c']);
+        assert.deepEqual([...map.values()], [1, 2, 3]);
+        assert.deepEqual([...map.entries()], ABC);
       });
   },
   facility
@@ -243,13 +255,30 @@ scenario(
         restore(map);
       })
       .then('should restore a to the end', map =>
-        expect([...map]).toEqual([
-          ['b', 2],
-          ['c', 3],
-          ['a', 1]
-        ])
+        // We ignore order, [b, c, a] is good.
+        assert.deepEqual(
+          [...map],
+          [
+            ['b', 2],
+            ['c', 3],
+            ['a', 1]
+          ]
+        )
       )
-      .and('should not be an OrderedMap', map => expect(map).not.toBeInstanceOf(OrderedMap));
+      .and('should not be an OrderedMap', map => assert.ok(!(map instanceof OrderedMap)))
+      .when('d is added', map => map.set('d', 4))
+      .then('should append d', map =>
+        // We ignore order, [b, c, a, d] is good.
+        assert.deepEqual(
+          [...map],
+          [
+            ['b', 2],
+            ['c', 3],
+            ['a', 1],
+            ['d', 4]
+          ]
+        )
+      );
   },
   facility
 );

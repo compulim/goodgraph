@@ -1,5 +1,5 @@
 import { scenario } from '@testduet/given-when-then';
-import { expect } from 'expect';
+import assert from 'node:assert';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { checkpoint, restore, type CheckpointTarget } from './checkpoint.ts';
 
@@ -9,8 +9,8 @@ scenario(
     bdd
       .given('a native Map', () => new Map() as unknown as CheckpointTarget)
       .when('it is read', () => {})
-      .then('checkpoint() should throw TypeError', map => expect(() => checkpoint(map)).toThrow(TypeError))
-      .and('restore() should throw TypeError', map => expect(() => restore(map)).toThrow(TypeError));
+      .then('checkpoint() should throw TypeError', map => assert.throws(() => checkpoint(map), TypeError))
+      .and('restore() should throw TypeError', map => assert.throws(() => restore(map), TypeError));
   },
   { afterEach, beforeEach, describe, it }
 );

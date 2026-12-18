@@ -1,5 +1,5 @@
 import { scenario } from '@testduet/given-when-then';
-import { expect } from 'expect';
+import assert from 'node:assert';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { LastKnownGoodArray } from './Array.ts';
 import { checkpoint, restore } from './checkpoint.ts';
@@ -86,35 +86,35 @@ scenario(
       .given('an array of 1, 2, 3', () => new LastKnownGoodArray(1, 2, 3))
       .when('it is read', () => {})
       .then('should be a genuine array', array => {
-        expect(Array.isArray(array)).toBe(true);
-        expect(array).toBeInstanceOf(Array);
-        expect(array).toBeInstanceOf(LastKnownGoodArray);
-        expect(Object.prototype.toString.call(array)).toBe('[object Array]');
+        assert.equal(Array.isArray(array), true);
+        assert.ok(array instanceof Array);
+        assert.ok(array instanceof LastKnownGoodArray);
+        assert.equal(Object.prototype.toString.call(array), '[object Array]');
       })
       .and('should read elements', array => {
-        expect(array.length).toBe(3);
-        expect(array[1]).toBe(2);
-        expect([...array]).toEqual([1, 2, 3]);
-        expect(Object.keys(array)).toEqual(['0', '1', '2']);
-        expect(JSON.stringify(array)).toBe('[1,2,3]');
+        assert.equal(array.length, 3);
+        assert.equal(array[1], 2);
+        assert.deepEqual([...array], [1, 2, 3]);
+        assert.deepEqual(Object.keys(array), ['0', '1', '2']);
+        assert.equal(JSON.stringify(array), '[1,2,3]');
       })
       .and('methods creating new arrays should return native arrays', array => {
-        expect(array.map(value => value * 2).constructor).toBe(Array);
-        expect(array.filter(Boolean).constructor).toBe(Array);
-        expect(array.slice().constructor).toBe(Array);
-        expect(array.concat([4]).constructor).toBe(Array);
+        assert.equal(array.map(value => value * 2).constructor, Array);
+        assert.equal(array.filter(Boolean).constructor, Array);
+        assert.equal(array.slice().constructor, Array);
+        assert.equal(array.concat([4]).constructor, Array);
       });
 
     bdd
       .given('nothing', () => {})
       .when('it is read', () => {})
       .then('constructor should have the same signature as Array', () => {
-        expect(new LastKnownGoodArray().length).toBe(0);
-        expect(new LastKnownGoodArray(3).length).toBe(3);
-        expect(0 in new LastKnownGoodArray(3)).toBe(false);
-        expect([...new LastKnownGoodArray('a')]).toEqual(['a']);
-        expect([...new LastKnownGoodArray(1, 2)]).toEqual([1, 2]);
-        expect(() => new LastKnownGoodArray(-1)).toThrow(RangeError);
+        assert.equal(new LastKnownGoodArray().length, 0);
+        assert.equal(new LastKnownGoodArray(3).length, 3);
+        assert.equal(0 in new LastKnownGoodArray(3), false);
+        assert.deepEqual([...new LastKnownGoodArray('a')], ['a']);
+        assert.deepEqual([...new LastKnownGoodArray(1, 2)], [1, 2]);
+        assert.throws(() => new LastKnownGoodArray(-1), RangeError);
       });
 
     bdd
@@ -131,10 +131,10 @@ scenario(
         }
       })
       .then('should restore to created elements', ({ fromArray, mappedArray, ofArray }) => {
-        expect(fromArray).toBeInstanceOf(LastKnownGoodArray);
-        expect([...fromArray]).toEqual([1, 2]);
-        expect([...mappedArray]).toEqual([10, 20]);
-        expect([...ofArray]).toEqual([3, 4]);
+        assert.ok(fromArray instanceof LastKnownGoodArray);
+        assert.deepEqual([...fromArray], [1, 2]);
+        assert.deepEqual([...mappedArray], [10, 20]);
+        assert.deepEqual([...ofArray], [3, 4]);
       });
 
     bdd
@@ -145,14 +145,14 @@ scenario(
         ofArray: SubArray.of(3, 4)
       }))
       .then('should create instances of the subclass', (SubArray, { fromArray, ofArray }) => {
-        expect(fromArray).toBeInstanceOf(SubArray);
-        expect([...fromArray]).toEqual([1, 2]);
-        expect(ofArray).toBeInstanceOf(SubArray);
-        expect([...ofArray]).toEqual([3, 4]);
+        assert.ok(fromArray instanceof SubArray);
+        assert.deepEqual([...fromArray], [1, 2]);
+        assert.ok(ofArray instanceof SubArray);
+        assert.deepEqual([...ofArray], [3, 4]);
       })
       .and('should create native array for non-subclass', (_, { nonSubclassArray }) => {
-        expect(nonSubclassArray).not.toBeInstanceOf(LastKnownGoodArray);
-        expect(nonSubclassArray).toEqual([1, 2]);
+        assert.ok(!(nonSubclassArray instanceof LastKnownGoodArray));
+        assert.deepEqual(nonSubclassArray, [1, 2]);
       });
 
     bdd
@@ -162,7 +162,7 @@ scenario(
         array[0] = 0;
         restore(array);
       })
-      .then('should restore to elements passed to the constructor', array => expect([...array]).toEqual([1, 2, 3]));
+      .then('should restore to elements passed to the constructor', array => assert.deepEqual([...array], [1, 2, 3]));
 
     bdd
       .given('a large sparse array after checkpoint', () => {
@@ -179,28 +179,28 @@ scenario(
         restore(array);
       })
       .then('should restore the elements and holes', array => {
-        expect(array.length).toBe(1_000_001);
-        expect(Object.keys(array)).toEqual(['0', '1000000']);
+        assert.equal(array.length, 1_000_001);
+        assert.deepEqual(Object.keys(array), ['0', '1000000']);
       });
 
     bdd
       .given('an array of 1, 2, 3', () => new LastKnownGoodArray(1, 2, 3))
       .when('it is read', () => {})
       .then('setting non-index property should throw', array =>
-        expect(() => Object.assign(array, { value: 1 })).toThrow(TypeError)
+        assert.throws(() => Object.assign(array, { value: 1 }), TypeError)
       )
       .and('defining accessor should throw', array =>
-        expect(() => Object.defineProperty(array, 0, { get: () => 1 })).toThrow(TypeError)
+        assert.throws(() => Object.defineProperty(array, 0, { get: () => 1 }), TypeError)
       )
       .and('defining non-writable element should throw', array =>
-        expect(() => Object.defineProperty(array, 0, { value: 1, writable: false })).toThrow(TypeError)
+        assert.throws(() => Object.defineProperty(array, 0, { value: 1, writable: false }), TypeError)
       )
-      .and('Object.freeze() should throw', array => expect(() => Object.freeze(array)).toThrow(TypeError))
+      .and('Object.freeze() should throw', array => assert.throws(() => Object.freeze(array), TypeError))
       .and('Object.setPrototypeOf() should throw', array =>
-        expect(() => Object.setPrototypeOf(array, null)).toThrow(TypeError)
+        assert.throws(() => Object.setPrototypeOf(array, null), TypeError)
       )
       .and('making length non-writable should throw', array =>
-        expect(() => Object.defineProperty(array, 'length', { writable: false })).toThrow(TypeError)
+        assert.throws(() => Object.defineProperty(array, 'length', { writable: false }), TypeError)
       );
 
     bdd
@@ -210,7 +210,7 @@ scenario(
         Object.defineProperty(array, 'length', { value: 1 });
         restore(array);
       })
-      .then('should restore elements', array => expect([...array]).toEqual([1, 2, 3]));
+      .then('should restore elements', array => assert.deepEqual([...array], [1, 2, 3]));
 
     bdd
       .given('an object inheriting from an array', () => {
@@ -221,7 +221,7 @@ scenario(
       .when('an element is set on the child', ({ child }) => {
         child[0] = 10;
       })
-      .then('should not modify the array', ({ array }) => expect([...array]).toEqual([1, 2, 3]));
+      .then('should not modify the array', ({ array }) => assert.deepEqual([...array], [1, 2, 3]));
 
     bdd
       .given('an array of 1, 2', () => new LastKnownGoodArray(1, 2))
@@ -230,7 +230,7 @@ scenario(
         ['2,000 random operations with seed 2', () => fuzz(2)],
         ['2,000 random operations with seed 3', () => fuzz(3)]
       ])
-      .then('should behave the same as native array', (_, mismatches) => expect(mismatches).toEqual([]));
+      .then('should behave the same as native array', (_, mismatches) => assert.deepEqual(mismatches, []));
   },
   facility
 );
