@@ -155,3 +155,59 @@ Will checkpoint all modifications, including but not limited to:
 - AGENT: Write golden stories (represents how userland would use the class) and unit tests (general comprehensive testing, should cover corner cases and compare to JS native functions)
 - AGENT: Hot path is `checkpoint()`, cold path is `restore()`, however, restore need to be cheaper than `O(n)`, given `n` is the number of items in the object
 - AGENT: Always run benchmark, baseline scenario is using `Object.freeze()` for checkpointing
+
+# Addendum
+
+## Revise how OrderedXXX and UnorderedXXX works
+
+`OrderedXXX` doesn't work with `structuredClone` perfectly. In this addendum, we are listing out few options.
+
+> AGENT: Implement option 2.
+
+### Option 1: Restore init
+
+Instead of having OrderedXXX and UnorderedXXX.
+
+```ts
+import { checkpoint, Map as LKGSet, restore } from 'lastknowngood';
+
+const set = new Set();
+
+set.add(1);
+set.add(2);
+checkpoint(set);
+
+set.remove(1);
+restore(set, { fixOrder: 'auto' | 'none' | 'strict' });
+
+// auto = lazily fix order for set.values() or other instance methods, i.e. lazy as of today
+// strict = eagerly fix order for everything including structuredClone, i.e. eager
+// none = don't fix order even if someone call set.values()
+
+// This option has no effect on Array. Use TypeScript overloading to hide the option for Array.
+```
+
+Downside, the user of the `LKGSet` need to know if their downstreamers use `values()` and `structuredClone`, or not.
+
+### Option 2: One more class
+
+```ts
+import { checkpoint, StrictOrderedSet, restore } from 'lastknowngood';
+
+const set = new StrictOrderedSet();
+
+set.add(1);
+set.add(2);
+checkpoint(set);
+
+set.remove(1);
+restore(set); // Eagerly reorder.
+
+assert.equal(Array.from(structuredClone(set)), [1, 2]); // Would fail on OrderedSet and UnorderedSet.
+```
+
+// `UnorderedSet`: Never reorder regardless call to `values()`
+// `OrderedSet`: Lazily reorder, only works with members inside `OrderedSet`
+// `StrictOrderedSet`: Eagerly reorder
+
+> AGENT: Build golden stories around 3 different variants and show their differences. Link the test in the doc. Also benchmark them and put the number somewhere (strict ordered is X times slower than ordered, etc.)
