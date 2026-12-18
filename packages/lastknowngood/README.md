@@ -1,0 +1,74 @@
+# lastknowngood
+
+`Map`, `Set`, and arrays that can be checkpointed and restored to the last known good state.
+
+```ts
+import { Array, checkpoint, OrderedMap, OrderedSet, restore } from '@compulim/lastknowngood';
+
+const map = new OrderedMap([
+  [1, 'one'],
+  [2, 'two']
+]); // Initial content is the checkpoint.
+
+map.set(3, 'three');
+checkpoint(map); // Last known good is now 1, 2, 3.
+
+map.delete(2);
+map.set(4, 'four');
+restore(map); // Back to 1, 2, 3, in the same order.
+
+const array = new Array(1, 2, 3);
+
+array.push(4);
+array.sort((x, y) => y - x);
+restore(array); // [1, 2, 3]
+```
+
+## API
+
+| Export                       | Description                                                                                   |
+| ---------------------------- | --------------------------------------------------------------------------------------------- |
+| `checkpoint(target)`         | Saves the current content as the last known good. Throws `TypeError` for other objects.       |
+| `restore(target)`            | Restores the content to the last known good. Throws `TypeError` for other objects.            |
+| `OrderedSet`, `UnorderedSet` | Subclasses of `Set`.                                                                          |
+| `OrderedMap`, `UnorderedMap` | Subclasses of `Map`.                                                                          |
+| `Array`                      | Subclass of `Array`, `Array.isArray()` returns `true`. Same constructor signature as `Array`. |
+
+- Content passed to the constructor (or `Array.from()`/`Array.of()`) is the initial checkpoint.
+- Only 1 checkpoint is kept, `checkpoint()` replaces the previous one.
+- Only 1 level deep, nested objects are not checkpointed.
+- The `checkpoint` and `restore` symbols are registered via `Symbol.for('@compulim/lastknowngood/checkpoint')` and `Symbol.for('@compulim/lastknowngood/restore')`, so multiple copies of this package work together.
+
+### Ordered vs. unordered
+
+|                               | `Ordered*`                                         | `Unordered*`                              |
+| ----------------------------- | -------------------------------------------------- | ----------------------------------------- |
+| Iteration order on restore    | Same as checkpoint                                 | Restored keys/values are moved to the end |
+| Memory                        | Native + a copy of keys + changes since checkpoint | Native + changes since checkpoint         |
+| First iteration after restore | O(n) to reorder (only if order changed)            | No extra cost                             |
+
+Use `Unordered*` when the iteration order does not matter.
+
+## Performance
+
+Content is never cloned. Only the original values of changed items are saved.
+
+| Operation                          | Cost                                           |
+| ---------------------------------- | ---------------------------------------------- |
+| Read (`get()`, `has()`, `[index]`) | Same as native (array is a `Proxy`)            |
+| Write                              | O(1), saves the original value on first change |
+| `checkpoint()`                     | O(changes since last checkpoint)               |
+| `restore()`                        | O(changes since last checkpoint)               |
+| `clear()`                          | O(n), every value is saved                     |
+
+Run `npm run benchmark` to compare against an `Object.freeze()` baseline (checkpoint freezes the current object, the first write after checkpoint copies it, restore swaps back to the frozen object).
+
+## Limitations
+
+- Changes made via native prototype methods called on the object, e.g. `Set.prototype.add.call(set, 1)` or `Map.prototype.set.call(map, 1, 1)`, modify the content but are not tracked and will not be restored. Supporting them would require a `Proxy` around `Set`/`Map`, which is too expensive for every operation. Always call methods on the object itself.
+- For `Ordered*`, the order is fixed lazily on the next iteration via the object (e.g. `for...of`, `forEach()`, `keys()`, `union()`). Native readers bypassing overridden methods (e.g. `Map.prototype.keys.call(map)`, `structuredClone()`, `console.log()`) may see a stale order until then.
+- `Array`:
+  - Only elements and `length` can be modified. Setting non-index properties (e.g. `array.value = 1`) throws `TypeError`.
+  - Elements must be data properties (accessors and non-writable elements throw `TypeError`), `Object.freeze()`/`Object.preventExtensions()`/`Object.setPrototypeOf()` throw `TypeError`.
+  - Methods which create new arrays (e.g. `map()`, `filter()`, `slice()`, `splice()`) return native arrays.
+  - Every access goes through a `Proxy`, reads and iterations are slower than native arrays.

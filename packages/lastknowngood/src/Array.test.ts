@@ -138,6 +138,24 @@ scenario(
       });
 
     bdd
+      .given('a subclass', () => class SubArray<T> extends LastKnownGoodArray<T> {})
+      .when('from() and of() are called on the subclass and on a non-subclass', SubArray => ({
+        fromArray: SubArray.from(new Set([1, 2])),
+        nonSubclassArray: Reflect.apply(LastKnownGoodArray.from, Array, [[1, 2]]) as unknown,
+        ofArray: SubArray.of(3, 4)
+      }))
+      .then('should create instances of the subclass', (SubArray, { fromArray, ofArray }) => {
+        expect(fromArray).toBeInstanceOf(SubArray);
+        expect([...fromArray]).toEqual([1, 2]);
+        expect(ofArray).toBeInstanceOf(SubArray);
+        expect([...ofArray]).toEqual([3, 4]);
+      })
+      .and('should create native array for non-subclass', (_, { nonSubclassArray }) => {
+        expect(nonSubclassArray).not.toBeInstanceOf(LastKnownGoodArray);
+        expect(nonSubclassArray).toEqual([1, 2]);
+      });
+
+    bdd
       .given('an array of 1, 2, 3', () => new LastKnownGoodArray(1, 2, 3))
       .when('restore() is called without checkpoint after changes', array => {
         array.push(4);

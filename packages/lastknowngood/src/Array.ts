@@ -273,18 +273,43 @@ class LastKnownGoodArray<T> extends ProxiedArray<T> {
     mapfn?: ((value: T, index: number) => U) | undefined,
     thisArg?: unknown
   ): LastKnownGoodArray<T | U> {
-    // Elements are filled after construction, they become the checkpointed elements.
-    const array = (mapfn ? super.from(iterable, mapfn, thisArg) : super.from(iterable)) as LastKnownGoodArray<T | U>;
+    const items: (T | U)[] = mapfn ? globalThis.Array.from(iterable, mapfn, thisArg) : globalThis.Array.from(iterable);
 
-    #state in array && checkpointArray(array.#state);
-
-    return array;
+    return LastKnownGoodArray.#fromItems(this, items);
   }
 
   static override of<T>(...items: T[]): LastKnownGoodArray<T> {
-    const array = super.of(...items) as LastKnownGoodArray<T>;
+    return LastKnownGoodArray.#fromItems(this, items);
+  }
 
-    #state in array && checkpointArray(array.#state);
+  /**
+   * Creates an instance of `this` with the items as checkpointed elements. Fast path: fills the underlying array
+   * directly without going through the traps.
+   */
+  static #fromItems<T>(constructor: unknown, items: T[]): LastKnownGoodArray<T> {
+    if (
+      typeof constructor !== 'function' ||
+      !(constructor === LastKnownGoodArray || constructor.prototype instanceof LastKnownGoodArray)
+    ) {
+      // Not this class or its subclass (e.g. called via `from.call()`), let `Array.from()` do the work.
+      return Reflect.apply(globalThis.Array.from, constructor, [items]) as LastKnownGoodArray<T>;
+    }
+
+    const array = new (constructor as typeof LastKnownGoodArray<T>)();
+
+    if (!(#state in array)) {
+      return Reflect.apply(globalThis.Array.from, constructor, [items]) as LastKnownGoodArray<T>;
+    }
+
+    const { target } = array.#state;
+
+    target.length = items.length;
+
+    for (let index = 0; index < items.length; index++) {
+      target[index] = items[index];
+    }
+
+    checkpointArray(array.#state);
 
     return array;
   }
