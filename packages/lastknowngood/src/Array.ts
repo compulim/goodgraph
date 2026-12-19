@@ -445,6 +445,9 @@ class LastKnownGoodArray<T> extends ProxiedArray<T> {
     const state = array.#state;
     const { target } = state;
 
+    // Elements are written to the raw target and bypass the traps, the subclass constructor could have locked it.
+    assertUnlocked(state);
+
     // Checkpoint operations throw until filled, a failed fill leaves the object permanently invalid as a target.
     state.initializing = true;
 

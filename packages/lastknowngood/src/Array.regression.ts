@@ -402,3 +402,53 @@ scenario(
   },
   NodeTest
 );
+
+scenario(
+  'from() and of() must throw when the subclass constructor locks the instance',
+  bdd => {
+    bdd
+      .given('a subclass which locks and exposes its instance during construction', () => {
+        const exposed: { destination?: LastKnownGoodArray<number> | undefined } = {};
+
+        class LockedSubArray extends LastKnownGoodArray<number> {
+          constructor() {
+            super();
+
+            lock(this);
+            exposed.destination = this;
+          }
+        }
+
+        return { exposed, LockedSubArray };
+      })
+      .when.oneOf<{ error: unknown; values: unknown[] | undefined }>([
+        [
+          'from() is called with an iterable',
+          ({ exposed, LockedSubArray }) => {
+            const error = catchError(() => LockedSubArray.from([1, 2, 3]));
+
+            return { error, values: exposed.destination && [...exposed.destination] };
+          }
+        ],
+        [
+          'from() is called with an array-like',
+          ({ exposed, LockedSubArray }) => {
+            const error = catchError(() => LockedSubArray.from({ 0: 1, 1: 2, 2: 3, length: 3 }));
+
+            return { error, values: exposed.destination && [...exposed.destination] };
+          }
+        ],
+        [
+          'of() is called',
+          ({ exposed, LockedSubArray }) => {
+            const error = catchError(() => LockedSubArray.of(1, 2, 3));
+
+            return { error, values: exposed.destination && [...exposed.destination] };
+          }
+        ]
+      ])
+      .then('should throw TypeError', (_, { error }) => assert.ok(error instanceof TypeError))
+      .and('the locked instance should have no values', (_, { values }) => assert.deepEqual(values, []));
+  },
+  NodeTest
+);
