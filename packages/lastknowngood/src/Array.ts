@@ -422,9 +422,19 @@ class LastKnownGoodArray<T> extends ProxiedArray<T> {
     const state = array.#state;
     const { target } = state;
 
-    target.length = fill((index, value) => {
-      target[index] = value;
-    });
+    const prototype = Object.getPrototypeOf(target);
+
+    // Same as `Array.from()` and `Array.of()`, setters on the prototype chain (e.g. index 0) must not be invoked, they
+    // would see the target. Detaching the prototype makes assignment safe, it is much cheaper than defining.
+    Object.setPrototypeOf(target, null);
+
+    try {
+      target.length = fill((index, value) => {
+        target[index] = value;
+      });
+    } finally {
+      Object.setPrototypeOf(target, prototype);
+    }
 
     // Elements were written directly, the traps did not mark them as changes.
     reset(state);

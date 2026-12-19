@@ -184,3 +184,44 @@ scenario(
   },
   NodeTest
 );
+
+scenario(
+  'from() and of() must define elements instead of invoking setters on the prototype',
+  bdd => {
+    bdd
+      .given('a setter on index 0 of the prototype which captures this', () => ({
+        escaped: [] as unknown[]
+      }))
+      .when.oneOf<{ array: unknown[]; escaped: unknown[] }>(
+        (
+          [
+            ['from([7]) is called', () => LastKnownGoodArray.from([7])],
+            ['from() is called with an array-like of 7', () => LastKnownGoodArray.from({ 0: 7, length: 1 })],
+            ['of(7) is called', () => LastKnownGoodArray.of(7)]
+          ] as const
+        ).map(([name, create]) => [
+          name,
+          ({ escaped }) => {
+            Object.defineProperty(LastKnownGoodArray.prototype, '0', {
+              configurable: true,
+              set(this: unknown) {
+                escaped.push(this);
+              }
+            });
+
+            try {
+              return { array: create(), escaped };
+            } finally {
+              delete (LastKnownGoodArray.prototype as unknown as Record<string, unknown>)['0'];
+            }
+          }
+        ])
+      )
+      .then('should have own element 7 at index 0', (_, { array }) => {
+        assert.equal(Object.hasOwn(array, 0), true);
+        assert.equal(array[0], 7);
+      })
+      .and('should not invoke the setter', (_, { escaped }) => assert.deepEqual(escaped, []));
+  },
+  NodeTest
+);
