@@ -6,7 +6,7 @@ import { scenario } from '@testduet/given-when-then';
 import assert from 'node:assert';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { LastKnownGoodArray } from './Array.ts';
-import { hasChanges, isLocked, lock } from './checkpoint.ts';
+import { hasChanges, isLocked, lock, restore } from './checkpoint.ts';
 
 const NodeTest = { afterEach, beforeEach, describe, it };
 
@@ -263,6 +263,55 @@ scenario(
         assert.equal(array[0], 7);
       })
       .and('should not invoke the setter', (_, { escaped }) => assert.deepEqual(escaped, []));
+  },
+  NodeTest
+);
+
+scenario(
+  'constructing must not invoke setters on Array.prototype',
+  bdd => {
+    bdd
+      .given(
+        'a setter on index 0 of Array.prototype which captures the value without defining an own property',
+        () => ({
+          // Not an array, pushing to an array would invoke the setter.
+          escaped: new Set<unknown>()
+        })
+      )
+      .when.oneOf<{ array: LastKnownGoodArray<unknown>; escaped: Set<unknown> }>(
+        (
+          [
+            ['new LastKnownGoodArray(1, 2) is called', () => new LastKnownGoodArray(1, 2)],
+            ['from([1, 2]) is called', () => LastKnownGoodArray.from([1, 2])],
+            ['of(1, 2) is called', () => LastKnownGoodArray.of(1, 2)]
+          ] as const
+        ).map(([name, create]) => [
+          `${name}, then push(3) and restore() are called`,
+          ({ escaped }) => {
+            Object.defineProperty(globalThis.Array.prototype, '0', {
+              configurable: true,
+              set(value: unknown) {
+                escaped.add(value);
+              }
+            });
+
+            let array: LastKnownGoodArray<unknown>;
+
+            try {
+              array = create();
+            } finally {
+              delete (globalThis.Array.prototype as unknown as Record<string, unknown>)['0'];
+            }
+
+            array.push(3);
+            restore(array);
+
+            return { array, escaped };
+          }
+        ])
+      )
+      .then('should not invoke the setter', (_, { escaped }) => assert.equal(escaped.size, 0))
+      .and('should restore to the checkpointed elements', (_, { array }) => assert.deepEqual([...array], [1, 2]));
   },
   NodeTest
 );
