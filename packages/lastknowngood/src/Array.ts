@@ -25,6 +25,9 @@ const TRUNCATION_HOLE_LIMIT = 1024;
 
 const MAX_ARRAY_LENGTH = 4294967295;
 
+/** Brands `LastKnownGoodArray` of all copies of this package via the global registry. */
+const arrayBrand: unique symbol = Symbol.for('@compulim/lastknowngood/Array');
+
 const { hasOwn } = Object;
 
 /** Returns the array index of the key, or `-1` if the key is not an array index. */
@@ -309,6 +312,8 @@ class LastKnownGoodArray<T> extends ProxiedArray<T> {
 
   #state: ArrayState;
 
+  static readonly [arrayBrand] = true;
+
   /** Methods which create new arrays return native arrays, which are cheaper. */
   static override get [Symbol.species](): ArrayConstructor {
     return globalThis.Array;
@@ -326,8 +331,11 @@ class LastKnownGoodArray<T> extends ProxiedArray<T> {
     thisArg?: unknown
   ): LastKnownGoodArray<T | U> {
     if (this !== LastKnownGoodArray) {
-      // Called on another constructor (e.g. via `from.call()`), let `Array.from()` do the work.
-      return Reflect.apply(globalThis.Array.from, this, [iterable, mapfn, thisArg]) as LastKnownGoodArray<T | U>;
+      return LastKnownGoodArray.#isOtherCopy(this)
+        ? // Same class from another copy of this package, let it create its own instance.
+          (Reflect.apply(this.from, this, [iterable, mapfn, thisArg]) as LastKnownGoodArray<T | U>)
+        : // Called on another constructor (e.g. via `from.call()`), let `Array.from()` do the work.
+          (Reflect.apply(globalThis.Array.from, this, [iterable, mapfn, thisArg]) as LastKnownGoodArray<T | U>);
     }
 
     // Same order as `Array.from()`: validates the mapper, reads `Symbol.iterator` once, constructs, then consumes the
@@ -397,8 +405,11 @@ class LastKnownGoodArray<T> extends ProxiedArray<T> {
 
   static override of<T>(...items: T[]): LastKnownGoodArray<T> {
     if (this !== LastKnownGoodArray) {
-      // Called on another constructor (e.g. via `of.call()`), let `Array.of()` do the work.
-      return Reflect.apply(globalThis.Array.of, this, items) as LastKnownGoodArray<T>;
+      return LastKnownGoodArray.#isOtherCopy(this)
+        ? // Same class from another copy of this package, let it create its own instance.
+          (Reflect.apply(this.of, this, items) as LastKnownGoodArray<T>)
+        : // Called on another constructor (e.g. via `of.call()`), let `Array.of()` do the work.
+          (Reflect.apply(globalThis.Array.of, this, items) as LastKnownGoodArray<T>);
     }
 
     // Same as `Array.of()`: constructs with the number of items.
@@ -407,6 +418,17 @@ class LastKnownGoodArray<T> extends ProxiedArray<T> {
 
       return items.length;
     });
+  }
+
+  /** Returns `true` if the value is `LastKnownGoodArray` of another copy of this package, i.e. it has its own factories. */
+  static #isOtherCopy(value: unknown): value is typeof LastKnownGoodArray {
+    return (
+      typeof value === 'function' &&
+      hasOwn(value, arrayBrand) &&
+      // Guards against infinite recursion, e.g. sharing factories with this copy.
+      (value as typeof LastKnownGoodArray).from !== LastKnownGoodArray.from &&
+      (value as typeof LastKnownGoodArray).of !== LastKnownGoodArray.of
+    );
   }
 
   /**

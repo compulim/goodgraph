@@ -10,6 +10,11 @@ import { hasChanges, isLocked, lock } from './checkpoint.ts';
 
 const NodeTest = { afterEach, beforeEach, describe, it };
 
+// Another copy of this package, e.g. 2 versions are installed. The query string makes it a separate module instance.
+const { LastKnownGoodArray: OtherCopyArray } = (await import(
+  new URL('./Array.ts?copy=other', import.meta.url).href
+)) as typeof import('./Array.ts');
+
 /** Calls the function and returns the error thrown, or `undefined` if it did not throw. */
 function catchError(fn: () => unknown): unknown {
   try {
@@ -222,6 +227,28 @@ scenario(
         assert.equal(array[0], 7);
       })
       .and('should not invoke the setter', (_, { escaped }) => assert.deepEqual(escaped, []));
+  },
+  NodeTest
+);
+
+scenario(
+  'from() and of() called on LastKnownGoodArray of another package copy must checkpoint the elements',
+  bdd => {
+    bdd
+      .given('LastKnownGoodArray of another package copy', () => OtherCopyArray)
+      .when.oneOf<unknown[]>([
+        ['from([1, 2]) is called on it', OtherCopy => Reflect.apply(LastKnownGoodArray.from, OtherCopy, [[1, 2]])],
+        [
+          'from() with a mapper is called on it',
+          OtherCopy => Reflect.apply(LastKnownGoodArray.from, OtherCopy, [[0, 1], (value: number) => value + 1])
+        ],
+        ['of(1, 2) is called on it', OtherCopy => Reflect.apply(LastKnownGoodArray.of, OtherCopy, [1, 2])]
+      ])
+      .then('should be an instance of the other copy', (OtherCopy, array) => assert.ok(array instanceof OtherCopy))
+      .and('should have values [1, 2]', (_, array) => assert.deepEqual([...array], [1, 2]))
+      .and('should have no changes', (_, array) =>
+        assert.equal(hasChanges(array as LastKnownGoodArray<number>), false)
+      );
   },
   NodeTest
 );

@@ -44,6 +44,7 @@ restore(array); // [1, 2, 3]
 - Only 1 level deep, nested objects are not checkpointed.
 - Changes reverted manually (e.g. adding then deleting a value) are still changes for `hasChanges()` and `lock()`, call `checkpoint()` or `restore()` to clear them.
 - The `checkpoint`, `restore`, `lock`, `unlock`, `isLocked` and `hasChanges` symbols are registered via `Symbol.for('@compulim/lastknowngood/<name>')`, e.g. `Symbol.for('@compulim/lastknowngood/checkpoint')`, so multiple copies of this package work together.
+- `LastKnownGoodArray.from()` and `LastKnownGoodArray.of()` called on `LastKnownGoodArray` of another copy of this package (branded via `Symbol.for('@compulim/lastknowngood/Array')`) delegate to that copy, so the elements are checkpointed.
 
 ### Lock and unlock
 
