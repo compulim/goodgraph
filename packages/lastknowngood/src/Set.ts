@@ -122,6 +122,25 @@ class UnorderedSet<T> extends Set<T> {
     return super.union(other);
   }
 
+  // These set methods may call `has()` of the other set in the order of this set, the call order is observable.
+  override isDisjointFrom(other: ReadonlySetLike<unknown>): boolean {
+    this.#journal.reorder();
+
+    return super.isDisjointFrom(other);
+  }
+
+  override isSubsetOf(other: ReadonlySetLike<unknown>): boolean {
+    this.#journal.reorder();
+
+    return super.isSubsetOf(other);
+  }
+
+  override isSupersetOf(other: ReadonlySetLike<unknown>): boolean {
+    this.#journal.reorder();
+
+    return super.isSupersetOf(other);
+  }
+
   [checkpoint](): void {
     this.#journal.checkpoint();
   }
@@ -167,7 +186,15 @@ class OrderedSet<T> extends UnorderedSet<T> {}
  */
 class StrictOrderedSet<T> extends OrderedSet<T> {}
 
-for (const key of ['difference', 'intersection', 'symmetricDifference', 'union'] as const) {
+for (const key of [
+  'difference',
+  'intersection',
+  'isDisjointFrom',
+  'isSubsetOf',
+  'isSupersetOf',
+  'symmetricDifference',
+  'union'
+] as const) {
   // Only override members supported by the platform, so the set has the same shape as a native set.
   Object.prototype.hasOwnProperty.call(Set.prototype, key) || Reflect.deleteProperty(UnorderedSet.prototype, key);
 }
