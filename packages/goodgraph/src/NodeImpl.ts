@@ -1,4 +1,4 @@
-import { Symbol as UndoableSymbol, UndoableMap } from '@compulim/undoability';
+import { checkpoint as checkpointMap, OrderedMap, restore as restoreMap } from '@compulim/lastknowngood';
 import { is } from 'valibot';
 import assertAtTypeValue from './assertion/immediate/assertAtTypeValue.ts';
 import assertCustomPropertyKey from './assertion/immediate/assertCustomPropertyKey.ts';
@@ -28,10 +28,10 @@ import { nodeIdentifierSchema, type NodeIdentifier } from './schema/NodeIdentifi
 import { toCustomPropertyValues } from './toCustomPropertyValues.ts';
 
 /**
- * Saves (`UndoableSymbol.checkpoint`) or discards (`UndoableSymbol.restore`) all changes made to the node since the last
+ * Saves (`'checkpoint'`) or discards (`'restore'`) all changes made to the node since the last
  * checkpoint or restore.
  */
-type NodeCommitMode = typeof UndoableSymbol.checkpoint | typeof UndoableSymbol.restore;
+type NodeCommitMode = 'checkpoint' | 'restore';
 
 /** Set-valued properties of identifiers, changes are notified to the owner, e.g. to maintain aliases and auto-inverse parts. */
 type LinkPropertyKey = 'hasPart' | 'identifier' | 'isPartOf';
@@ -176,7 +176,7 @@ let _markDeleted: (node: NodeImpl) => void;
  * - All inputs are validated immediately (fail-fast), values are copied into containers owned by the node
  * - Changes to "hasPart", "identifier", and "isPartOf" are notified to the owner immediately
  * - Changes are saved or discarded via `commit()`
- * - Once deleted, any property access throws, until the deletion is discarded via `commit(node, UndoableSymbol.restore)`
+ * - Once deleted, any property access throws, until the deletion is discarded via `commit(node, 'restore')`
  *
  * Standard properties:
  *
@@ -233,7 +233,7 @@ class NodeImpl implements Node {
   #atId: NodeIdentifier;
   #atType: SetProperty<string>;
   /** Lazily created, as most nodes may not have custom properties. */
-  #customProperties: UndoableMap<string, CustomPropertyArray> | undefined;
+  #customProperties: OrderedMap<string, CustomPropertyArray> | undefined;
   #hasPart: SetProperty<NodeIdentifier>;
   #identifier: SetProperty<NodeIdentifier>;
   #isPartOf: SetProperty<NodeIdentifier>;
@@ -273,8 +273,7 @@ class NodeImpl implements Node {
       return true;
     };
 
-    _commit = (node, mode) =>
-      mode === UndoableSymbol.checkpoint ? unwrap(node).#checkpoint() : unwrap(node).#restore();
+    _commit = (node, mode) => (mode === 'checkpoint' ? unwrap(node).#checkpoint() : unwrap(node).#restore());
 
     // Presence is not changed, userland could be holding the set, it becomes absent on `housekeep()` if empty.
     _deletePart = (node, key, identifier) =>
@@ -599,7 +598,7 @@ class NodeImpl implements Node {
 
     // Always replace with a new array instead of overwriting the existing one in place.
     // Userland may still hold the existing array, e.g. switching values between 2 properties.
-    (this.#customProperties ??= new UndoableMap()).set(key, this.#createCustomProperty(key, values));
+    (this.#customProperties ??= new OrderedMap()).set(key, this.#createCustomProperty(key, values));
   }
 
   /**
@@ -646,7 +645,7 @@ class NodeImpl implements Node {
     this.#identifier.checkpoint();
     this.#isPartOf.checkpoint();
 
-    this.#customProperties?.[UndoableSymbol.checkpoint]();
+    this.#customProperties && checkpointMap(this.#customProperties);
 
     const dirtyArrays = this.#dirtyCustomPropertyArrays;
 
@@ -669,7 +668,7 @@ class NodeImpl implements Node {
     this.#identifier.restore();
     this.#isPartOf.restore();
 
-    this.#customProperties?.[UndoableSymbol.restore]();
+    this.#customProperties && restoreMap(this.#customProperties);
 
     const dirtyArrays = this.#dirtyCustomPropertyArrays;
 
@@ -697,7 +696,7 @@ function addPart(node: NodeImpl, key: PartPropertyKey, identifier: NodeIdentifie
   return _addPart(node, key, identifier);
 }
 
-/** Saves (`UndoableSymbol.checkpoint`) or discards (`UndoableSymbol.restore`) all changes made to the node, including deletion. */
+/** Saves (`'checkpoint'`) or discards (`'restore'`) all changes made to the node, including deletion. */
 function commit(node: NodeImpl, mode: NodeCommitMode): void {
   _commit(node, mode);
 }
@@ -737,7 +736,7 @@ function isDeleted(node: NodeImpl): boolean {
   return _isDeleted(node);
 }
 
-/** Marks the node as deleted, any property access will throw, until it is restored via `commit(node, UndoableSymbol.restore)`. */
+/** Marks the node as deleted, any property access will throw, until it is restored via `commit(node, 'restore')`. */
 function markDeleted(node: NodeImpl): void {
   _markDeleted(node);
 }
