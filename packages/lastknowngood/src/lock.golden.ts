@@ -2,125 +2,201 @@ import { scenario } from '@testduet/given-when-then';
 import assert from 'node:assert';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { LastKnownGoodArray } from './Array.ts';
-import { checkpoint, lock, restore, unlock } from './checkpoint.ts';
+import { checkpoint, type CheckpointTarget, lock, restore, unlock } from './checkpoint.ts';
 import { UnorderedMap } from './Map.ts';
 import { UnorderedSet } from './Set.ts';
 
+/** Calls the function and returns the error thrown, or `undefined` if it did not throw. */
+function catchError(fn: () => unknown): unknown {
+  try {
+    fn();
+  } catch (error) {
+    return error;
+  }
+
+  return undefined;
+}
+
+function createLocked<T extends CheckpointTarget>(target: T): T {
+  lock(target);
+
+  return target;
+}
+
 scenario(
-  'Golden stories of lock() and unlock()',
+  'lock() must be called after checkpoint()',
   bdd => {
     bdd
-      .given('a set of 1', () => new UnorderedSet([1]))
-      .when('lock() is called', set => lock(set))
-      .then('add() should throw', set => assert.throws(() => set.add(2), TypeError))
-      .and('checkpoint() should throw', set => assert.throws(() => checkpoint(set), TypeError))
-      .and('restore() should throw', set => assert.throws(() => restore(set), TypeError))
-      .and('should read 1', set => assert.deepEqual(Array.from(set), [1]))
-      .when('unlock() is called, then 2 is added', set => {
-        unlock(set);
+      .given('a set initially with [1], added [2]', () => {
+        const set = new UnorderedSet([1]);
+
         set.add(2);
+
+        return set;
       })
-      .then('should read 1 and 2', set => assert.deepEqual(Array.from(set), [1, 2]))
-      .and('lock() should throw because of unchecked changes', set => assert.throws(() => lock(set), TypeError))
-      .when('checkpoint() is called, then lock() is called', set => {
+      .when('lock() is called', set => catchError(() => lock(set)))
+      .then('should throw', (_, error) => assert.ok(error instanceof TypeError))
+      .when('checkpoint() is called, followed by lock()', set => {
         checkpoint(set);
         lock(set);
       })
-      .then('add() should throw', set => assert.throws(() => set.add(3), TypeError))
-      .and('should read 1 and 2', set => assert.deepEqual(Array.from(set), [1, 2]));
-
-    bdd
-      .given('a set of 1', () => new UnorderedSet([1]))
-      .when('2 is added, then restore() is called, then lock() is called', set => {
-        set.add(2);
-        restore(set);
-        lock(set);
-      })
-      .then('should read 1', set => assert.deepEqual(Array.from(set), [1]))
-      .and('add() should throw', set => assert.throws(() => set.add(2), TypeError));
-
-    bdd
-      .given('a set of 1', () => new UnorderedSet([1]))
-      .when('lock() is called twice', set => {
-        lock(set);
-        lock(set);
-      })
-      .then('add() should throw', set => assert.throws(() => set.add(2), TypeError))
-      .when('unlock() is called twice', set => {
-        unlock(set);
-        unlock(set);
-      })
-      .then('add() should not throw', set => assert.doesNotThrow(() => set.add(2)));
+      .then('should have values [1, 2]', set => assert.deepEqual(Array.from(set), [1, 2]));
   },
   { afterEach, beforeEach, describe, it }
 );
 
 scenario(
-  'Golden stories of calls which could change a locked object',
+  'lock() can be called after restore()',
   bdd => {
     bdd
-      .given('a locked map of a = 1', () => {
-        const map = new UnorderedMap([['a', 1]]);
-
-        lock(map);
-
-        return map;
-      })
-      .when('it is read', () => {})
-      .then('set() of the same value should throw', map => assert.throws(() => map.set('a', 1), TypeError))
-      .and('set() of a different value should throw', map => assert.throws(() => map.set('a', 2), TypeError))
-      .and('delete() of a missing key should throw', map => assert.throws(() => map.delete('b'), TypeError))
-      .and('should read a = 1', map => assert.deepEqual(Array.from(map), [['a', 1]]));
-
-    bdd
-      .given('a locked set of 1', () => {
+      .given('a set initially with [1], added [2]', () => {
         const set = new UnorderedSet([1]);
 
-        lock(set);
+        set.add(2);
 
         return set;
       })
-      .when('it is read', () => {})
-      .then('add() of an existing value should throw', set => assert.throws(() => set.add(1), TypeError))
-      .and('delete() of a missing value should throw', set => assert.throws(() => set.delete(2), TypeError))
-      .and('should read 1', set => assert.deepEqual(Array.from(set), [1]));
-
-    bdd
-      .given('a locked array of 1', () => {
-        const array = LastKnownGoodArray.of(1);
-
-        lock(array);
-
-        return array;
+      .when('restore() is called, followed by lock()', set => {
+        restore(set);
+        lock(set);
       })
-      .when('it is read', () => {})
-      .then('assigning the same value should throw', array =>
-        assert.throws(() => {
-          array[0] = 1;
-        }, TypeError)
-      )
-      .and('push() of nothing should throw', array => assert.throws(() => array.push(), TypeError))
-      .and('unshift() of nothing should throw', array => assert.throws(() => array.unshift(), TypeError))
-      .and('splice() of nothing should throw', array => assert.throws(() => array.splice(0, 0), TypeError))
-      .and('sort() should throw', array => assert.throws(() => array.sort(), TypeError))
-      .and('reverse() should throw', array => assert.throws(() => array.reverse(), TypeError))
-      .and('fill() of an empty range should throw', array => assert.throws(() => array.fill(2, 1), TypeError))
-      .and('copyWithin() of an empty range should throw', array =>
-        assert.throws(() => array.copyWithin(0, 1), TypeError)
-      )
-      .and('should read 1', array => assert.deepEqual(Array.from(array), [1]));
+      .then('should have values [1]', set => assert.deepEqual(Array.from(set), [1]));
+  },
+  { afterEach, beforeEach, describe, it }
+);
 
+scenario(
+  'Locked object disallows checkpoint() and restore()',
+  bdd => {
     bdd
-      .given('a locked empty array', () => {
-        const array = new LastKnownGoodArray();
+      .given('a locked set initially with [1]', () => createLocked(new UnorderedSet([1])))
+      .when.oneOf([
+        ['checkpoint() is called', set => catchError(() => checkpoint(set))],
+        ['restore() is called', set => catchError(() => restore(set))]
+      ])
+      .then('should throw', (_, error) => assert.ok(error instanceof TypeError))
+      .and('should have values [1]', set => assert.deepEqual(Array.from(set), [1]));
+  },
+  { afterEach, beforeEach, describe, it }
+);
 
-        lock(array);
-
-        return array;
+scenario(
+  'unlock() allows changes',
+  bdd => {
+    bdd
+      .given('a locked set initially with [1]', () => createLocked(new UnorderedSet([1])))
+      .when('unlock() is called, followed by adding 2', set => {
+        unlock(set);
+        set.add(2);
       })
-      .when('it is read', () => {})
-      .then('pop() should throw', array => assert.throws(() => array.pop(), TypeError))
-      .and('shift() should throw', array => assert.throws(() => array.shift(), TypeError))
+      .then('should have values [1, 2]', set => assert.deepEqual(Array.from(set), [1, 2]));
+  },
+  { afterEach, beforeEach, describe, it }
+);
+
+scenario(
+  'Calling lock() twice is no-op',
+  bdd => {
+    bdd
+      .given('a set initially with [1]', () => new UnorderedSet([1]))
+      .when('lock() is called twice, followed by adding 2', set => {
+        lock(set);
+        lock(set);
+
+        return catchError(() => set.add(2));
+      })
+      .then('should throw', (_, error) => assert.ok(error instanceof TypeError))
+      .and('should have values [1]', set => assert.deepEqual(Array.from(set), [1]));
+  },
+  { afterEach, beforeEach, describe, it }
+);
+
+scenario(
+  'Calling unlock() twice is no-op',
+  bdd => {
+    bdd
+      .given('a locked set initially with [1]', () => createLocked(new UnorderedSet([1])))
+      .when('unlock() is called twice, followed by adding 2', set => {
+        unlock(set);
+        unlock(set);
+        set.add(2);
+      })
+      .then('should have values [1, 2]', set => assert.deepEqual(Array.from(set), [1, 2]));
+  },
+  { afterEach, beforeEach, describe, it }
+);
+
+scenario(
+  'Locked map disallows calls which could change it',
+  bdd => {
+    bdd
+      .given('a locked map initially with a = 1', () => createLocked(new UnorderedMap([['a', 1]])))
+      .when.oneOf([
+        ['set() is called with the same value', map => catchError(() => map.set('a', 1))],
+        ['set() is called with a different value', map => catchError(() => map.set('a', 2))],
+        ['delete() is called with a missing key', map => catchError(() => map.delete('b'))],
+        ['clear() is called', map => catchError(() => map.clear())]
+      ])
+      .then('should throw', (_, error) => assert.ok(error instanceof TypeError))
+      .and('should have entries [[a, 1]]', map => assert.deepEqual(Array.from(map), [['a', 1]]));
+  },
+  { afterEach, beforeEach, describe, it }
+);
+
+scenario(
+  'Locked set disallows calls which could change it',
+  bdd => {
+    bdd
+      .given('a locked set initially with [1]', () => createLocked(new UnorderedSet([1])))
+      .when.oneOf([
+        ['add() is called with an existing value', set => catchError(() => set.add(1))],
+        ['add() is called with a new value', set => catchError(() => set.add(2))],
+        ['delete() is called with a missing value', set => catchError(() => set.delete(2))],
+        ['clear() is called', set => catchError(() => set.clear())]
+      ])
+      .then('should throw', (_, error) => assert.ok(error instanceof TypeError))
+      .and('should have values [1]', set => assert.deepEqual(Array.from(set), [1]));
+  },
+  { afterEach, beforeEach, describe, it }
+);
+
+scenario(
+  'Locked array disallows calls which could change it',
+  bdd => {
+    bdd
+      .given('a locked array initially with [1]', () => createLocked(LastKnownGoodArray.of(1)))
+      .when.oneOf([
+        [
+          'the same value is assigned',
+          array =>
+            catchError(() => {
+              array[0] = 1;
+            })
+        ],
+        ['copyWithin() is called with an empty range', array => catchError(() => array.copyWithin(0, 1))],
+        ['fill() is called with an empty range', array => catchError(() => array.fill(2, 1))],
+        ['push() is called with nothing', array => catchError(() => array.push())],
+        ['reverse() is called', array => catchError(() => array.reverse())],
+        ['sort() is called', array => catchError(() => array.sort())],
+        ['splice() is called with nothing', array => catchError(() => array.splice(0, 0))],
+        ['unshift() is called with nothing', array => catchError(() => array.unshift())]
+      ])
+      .then('should throw', (_, error) => assert.ok(error instanceof TypeError))
+      .and('should have elements [1]', array => assert.deepEqual(Array.from(array), [1]));
+  },
+  { afterEach, beforeEach, describe, it }
+);
+
+scenario(
+  'Locked empty array disallows calls which could change it',
+  bdd => {
+    bdd
+      .given('a locked empty array', () => createLocked(new LastKnownGoodArray()))
+      .when.oneOf([
+        ['pop() is called', array => catchError(() => array.pop())],
+        ['shift() is called', array => catchError(() => array.shift())]
+      ])
+      .then('should throw', (_, error) => assert.ok(error instanceof TypeError))
       .and('should be empty', array => assert.equal(array.length, 0));
   },
   { afterEach, beforeEach, describe, it }
