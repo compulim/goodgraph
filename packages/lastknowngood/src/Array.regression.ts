@@ -43,7 +43,7 @@ scenario(
       .and('should be locked', array => assert.equal(isLocked(array), true))
       .and('should have values [1]', array => assert.deepEqual([...array], [1]));
   },
-  NodeTestTodo
+  NodeTest
 );
 
 scenario(
@@ -126,5 +126,5 @@ scenario(
         assert.equal(array[0], 42);
       });
   },
-  NodeTestTodo
+  NodeTest
 );

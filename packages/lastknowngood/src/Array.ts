@@ -84,6 +84,10 @@ function save(state: ArrayState, index: number): void {
 /** Converts the length once, and saves elements which will be removed by setting the length of the array to it. */
 function saveTruncation(state: ArrayState, value: unknown): number {
   const length = +(value as number);
+
+  // Coercion could run user code (e.g. `valueOf()` calling `lock()`), recheck before saving or modifying anything.
+  assertUnlocked(state);
+
   const { floor, saved, target } = state;
 
   length >>> 0 === length && length !== target.length && (state.changed = true);
@@ -344,8 +348,22 @@ class LastKnownGoodArray<T> extends ProxiedArray<T> {
 
     target.length = items.length;
 
-    for (let index = 0; index < items.length; index++) {
-      target[index] = items[index];
+    if (constructor === LastKnownGoodArray) {
+      // Fast path: this class does not define index setters, assignment is cheaper than defining.
+      for (let index = 0; index < items.length; index++) {
+        target[index] = items[index];
+      }
+    } else {
+      // Subclass could define index setters (e.g. `set 0(value) {}`), assigning would invoke them with the raw target
+      // as `this` and leave a hole. Defines instead, same as `Array.from()`, `Array.of()`, and `restoreArray()`.
+      for (let index = 0; index < items.length; index++) {
+        Object.defineProperty(target, index, {
+          configurable: true,
+          enumerable: true,
+          value: items[index],
+          writable: true
+        });
+      }
     }
 
     // Elements were written directly, the traps did not mark them as changes.
