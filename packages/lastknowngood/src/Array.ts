@@ -9,8 +9,6 @@ type ArrayState = {
   floor: number;
   /** Existing indices in ascending order, taken on the first large truncation since the last checkpoint or restore. */
   indices: number[] | undefined;
-  /** Being filled by `from()` or `of()`, stays `true` if filling failed, i.e. the object is not a valid checkpoint target. */
-  initializing: boolean;
   /** Modifications, checkpoint, and restore are disallowed. */
   locked: boolean;
   /** Checkpointed values of elements which were changed since the last checkpoint or restore, `ABSENT` marks a hole. */
@@ -72,13 +70,6 @@ function assertIndex(key: string | symbol): number {
 function assertUnlocked({ locked }: ArrayState): void {
   if (locked) {
     throw new TypeError('Cannot modify a locked object, call unlock() first.');
-  }
-}
-
-/** Throws if the array is not fully initialized by `from()` or `of()`, must be called by all checkpoint operations. */
-function assertInitialized({ initializing }: ArrayState): void {
-  if (initializing) {
-    throw new TypeError('Cannot use an object which is not fully initialized as a checkpoint target.');
   }
 }
 
@@ -266,7 +257,6 @@ class ProxiedArray<T> extends globalThis.Array<T> {
       checkpointLength: this.length,
       floor: this.length,
       indices: undefined,
-      initializing: false,
       locked: false,
       saved: new Map(),
       target: this
@@ -278,11 +268,6 @@ class ProxiedArray<T> extends globalThis.Array<T> {
     // eslint-disable-next-line no-constructor-return
     return createProxy(state) as ProxiedArray<T>;
   }
-}
-
-/** Defines an element as a data property, same as `CreateDataPropertyOrThrow`. */
-function define(object: object, index: number, value: unknown): void {
-  Object.defineProperty(object, index, { configurable: true, enumerable: true, value, writable: true });
 }
 
 /**
@@ -299,11 +284,17 @@ function define(object: object, index: number, value: unknown): void {
  * - Elements must be configurable, enumerable, and writable data properties, `length` cannot be made non-writable,
  *   the array cannot be made non-extensible (e.g. `Object.freeze()`), and the prototype cannot be changed.
  * - Methods which create new arrays (e.g. `map()`, `filter()`, `slice()`, `concat()`) return native arrays.
+ * - It cannot be subclassed, constructing a subclass throws `TypeError`.
  */
 class LastKnownGoodArray<T> extends ProxiedArray<T> {
   constructor(arrayLength?: number);
   constructor(...items: T[]);
   constructor(...items: T[]) {
+    // Subclass could run code before the instance is fully initialized (e.g. class fields, `lock()` in constructor).
+    if (new.target !== LastKnownGoodArray) {
+      throw new TypeError('LastKnownGoodArray cannot be subclassed.');
+    }
+
     const box: [ArrayState?] = [];
 
     super(box, items);
@@ -329,8 +320,8 @@ class LastKnownGoodArray<T> extends ProxiedArray<T> {
     mapfn?: ((value: T, index: number) => U) | undefined,
     thisArg?: unknown
   ): LastKnownGoodArray<T | U> {
-    if (!LastKnownGoodArray.#isConstructor(this)) {
-      // Not this class or its subclass (e.g. called via `from.call()`), let `Array.from()` do the work.
+    if (this !== LastKnownGoodArray) {
+      // Called on another constructor (e.g. via `from.call()`), let `Array.from()` do the work.
       return Reflect.apply(globalThis.Array.from, this, [iterable, mapfn, thisArg]) as LastKnownGoodArray<T | U>;
     }
 
@@ -349,7 +340,7 @@ class LastKnownGoodArray<T> extends ProxiedArray<T> {
       }
 
       // Iterables construct with no arguments.
-      return LastKnownGoodArray.#fromItems<T | U>(this, [], write => {
+      return LastKnownGoodArray.#fromItems<T | U>([], write => {
         const iterator = Reflect.apply(iteratorMethod, iterable, []) as Iterator<T>;
         const next = iterator.next;
 
@@ -388,7 +379,7 @@ class LastKnownGoodArray<T> extends ProxiedArray<T> {
     const arrayLike = Object(iterable) as ArrayLike<T>;
     const length = Math.min(Math.max(Math.trunc(+arrayLike.length) || 0, 0), Number.MAX_SAFE_INTEGER);
 
-    return LastKnownGoodArray.#fromItems<T | U>(this, [length], write => {
+    return LastKnownGoodArray.#fromItems<T | U>([length], write => {
       for (let index = 0; index < length; index++) {
         const value = arrayLike[index] as T;
 
@@ -400,71 +391,38 @@ class LastKnownGoodArray<T> extends ProxiedArray<T> {
   }
 
   static override of<T>(...items: T[]): LastKnownGoodArray<T> {
-    if (!LastKnownGoodArray.#isConstructor(this)) {
-      // Not this class or its subclass (e.g. called via `of.call()`), let `Array.of()` do the work.
+    if (this !== LastKnownGoodArray) {
+      // Called on another constructor (e.g. via `of.call()`), let `Array.of()` do the work.
       return Reflect.apply(globalThis.Array.of, this, items) as LastKnownGoodArray<T>;
     }
 
     // Same as `Array.of()`: constructs with the number of items.
-    return LastKnownGoodArray.#fromItems(this, [items.length], write => {
+    return LastKnownGoodArray.#fromItems([items.length], write => {
       items.forEach((item, index) => write(index, item));
 
       return items.length;
     });
   }
 
-  /** Returns `true` if the value is this class or its subclass. */
-  static #isConstructor(value: unknown): value is typeof LastKnownGoodArray {
-    return (
-      typeof value === 'function' && (value === LastKnownGoodArray || value.prototype instanceof LastKnownGoodArray)
-    );
-  }
-
   /**
-   * Creates an instance of `this`, then `fill()` writes each element and returns the length. Elements are written
-   * immediately (same as `Array.from()` and `Array.of()`), so the mapper can observe earlier elements. Fast path: fills
-   * the underlying array directly without going through the traps, then checkpoints after successful initialization.
+   * Creates an instance, then `fill()` writes each element and returns the length. Elements are written immediately
+   * (same as `Array.from()` and `Array.of()`). Fast path: fills the underlying array directly without going through the
+   * traps, then checkpoints. No user code can reach the instance before it is returned, as subclassing is denied.
    */
   static #fromItems<T>(
-    constructor: typeof LastKnownGoodArray,
     constructorArgs: [number?],
     fill: (write: (index: number, value: T) => void) => number
   ): LastKnownGoodArray<T> {
-    const array = Reflect.construct(constructor, constructorArgs) as LastKnownGoodArray<T>;
-
-    if (!(#state in array)) {
-      // Subclass constructor returned another object, fills it the same way as `Array.from()` and `Array.of()`.
-      // Narrowed to `never` by `#state in`, but the subclass constructor could return anything.
-      const other = array as { length: number };
-
-      other.length = fill((index, value) => define(other, index, value));
-
-      return array;
-    }
-
+    const array = new LastKnownGoodArray<T>(...(constructorArgs as [number]));
     const state = array.#state;
     const { target } = state;
 
-    // Elements are written to the raw target and bypass the traps, the subclass constructor could have locked it.
-    assertUnlocked(state);
-
-    // Checkpoint operations throw until filled, a failed fill leaves the object permanently invalid as a target.
-    state.initializing = true;
-
-    // Fast path: this class does not define index setters, assignment is cheaper than defining. Subclass could define
-    // index setters (e.g. `set 0(value) {}`), assigning would invoke them with the raw target as `this` and leave a
-    // hole. Defines instead, same as `Array.from()`, `Array.of()`, and `restoreArray()`.
-    target.length = fill(
-      constructor === LastKnownGoodArray
-        ? (index, value) => {
-            target[index] = value;
-          }
-        : (index, value) => define(target, index, value)
-    );
+    target.length = fill((index, value) => {
+      target[index] = value;
+    });
 
     // Elements were written directly, the traps did not mark them as changes.
     reset(state);
-    state.initializing = false;
 
     return array;
   }
@@ -526,32 +484,26 @@ class LastKnownGoodArray<T> extends ProxiedArray<T> {
   }
 
   [checkpoint](): void {
-    assertInitialized(this.#state);
     checkpointArray(this.#state);
   }
 
   [hasChanges](): boolean {
-    assertInitialized(this.#state);
     return isDirty(this.#state);
   }
 
   [isLocked](): boolean {
-    assertInitialized(this.#state);
     return this.#state.locked;
   }
 
   [lock](): void {
-    assertInitialized(this.#state);
     lockArray(this.#state);
   }
 
   [restore](): void {
-    assertInitialized(this.#state);
     restoreArray(this.#state);
   }
 
   [unlock](): void {
-    assertInitialized(this.#state);
     this.#state.locked = false;
   }
 }

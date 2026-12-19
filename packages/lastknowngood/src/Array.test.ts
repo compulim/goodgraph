@@ -139,20 +139,23 @@ scenario(
 
     bdd
       .given('a subclass', () => class SubArray<T> extends LastKnownGoodArray<T> {})
-      .when('from() and of() are called on the subclass and on a non-subclass', SubArray => ({
-        fromArray: SubArray.from(new Set([1, 2])),
-        nonSubclassArray: Reflect.apply(LastKnownGoodArray.from, Array, [[1, 2]]) as unknown,
-        ofArray: SubArray.of(3, 4)
-      }))
-      .then('should create instances of the subclass', (SubArray, { fromArray, ofArray }) => {
-        assert.ok(fromArray instanceof SubArray);
-        assert.deepEqual([...fromArray], [1, 2]);
-        assert.ok(ofArray instanceof SubArray);
-        assert.deepEqual([...ofArray], [3, 4]);
+      .when('the subclass is constructed', SubArray => {
+        try {
+          new SubArray();
+        } catch (error) {
+          return error;
+        }
+
+        return undefined;
       })
-      .and('should create native array for non-subclass', (_, { nonSubclassArray }) => {
-        assert.ok(!(nonSubclassArray instanceof LastKnownGoodArray));
-        assert.deepEqual(nonSubclassArray, [1, 2]);
+      .then('should throw TypeError', (_, error) => assert.ok(error instanceof TypeError));
+
+    bdd
+      .given('a non-LastKnownGoodArray constructor', () => Array)
+      .when('from() is called on it', Array => Reflect.apply(LastKnownGoodArray.from, Array, [[1, 2]]) as unknown)
+      .then('should create native array', (_, array) => {
+        assert.ok(!(array instanceof LastKnownGoodArray));
+        assert.deepEqual(array, [1, 2]);
       });
 
     bdd

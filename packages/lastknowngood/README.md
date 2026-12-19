@@ -39,7 +39,7 @@ restore(array); // [1, 2, 3]
 | `Array`                                          | Subclass of `Array`, `Array.isArray()` returns `true`. Same constructor signature as `Array`. |
 
 - Content passed to the constructor (or `Array.from()`/`Array.of()`) is the initial checkpoint.
-- While `Array.from()`/`Array.of()` is filling the array (e.g. in the mapper), all checkpoint functions throw `TypeError` on it. If filling throws, the array stays invalid for checkpoint functions.
+- `Array` cannot be subclassed, constructing a subclass throws `TypeError`. Use composition instead.
 - Only 1 checkpoint is kept, `checkpoint()` replaces the previous one.
 - Only 1 level deep, nested objects are not checkpointed.
 - Changes reverted manually (e.g. adding then deleting a value) are still changes for `hasChanges()` and `lock()`, call `checkpoint()` or `restore()` to clear them.

@@ -6,7 +6,7 @@ import { scenario } from '@testduet/given-when-then';
 import assert from 'node:assert';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { LastKnownGoodArray } from './Array.ts';
-import { checkpoint, hasChanges, isLocked, lock, restore, unlock } from './checkpoint.ts';
+import { hasChanges, isLocked, lock } from './checkpoint.ts';
 
 const NodeTest = { afterEach, beforeEach, describe, it };
 
@@ -75,86 +75,6 @@ scenario(
 );
 
 scenario(
-  'of() must construct the subclass with the item count like Array.of()',
-  bdd => {
-    bdd
-      .given('a subclass which requires the length argument', () => {
-        class SubArray<T> extends LastKnownGoodArray<T> {
-          constructor(length: number) {
-            if (typeof length !== 'number') {
-              throw new TypeError('length must be a number.');
-            }
-
-            super(length);
-          }
-        }
-
-        return SubArray;
-      })
-      .when('SubArray.of(1, 2) is called', SubArray => {
-        let array: unknown[] | undefined;
-        const error = catchError(() => (array = SubArray.of(1, 2)));
-
-        return { array, error };
-      })
-      .then('should not throw', (_, { error }) => assert.equal(error, undefined))
-      .and('should have values [1, 2]', (_, { array }) => assert.deepEqual(array && [...array], [1, 2]));
-  },
-  NodeTest
-);
-
-scenario(
-  'from() and of() must define elements instead of invoking inherited setters',
-  bdd => {
-    bdd
-      .given('a subclass with a setter on index 0', () => {
-        class SubArray extends LastKnownGoodArray<number> {
-          // eslint-disable-next-line @typescript-eslint/no-unused-vars
-          set 0(_: number) {}
-        }
-
-        return SubArray;
-      })
-      .when.oneOf([
-        ['SubArray.from([42]) is called', SubArray => SubArray.from([42])],
-        ['SubArray.of(42) is called', SubArray => SubArray.of(42)]
-      ])
-      .then('should have own element 42 at index 0', (_, array) => {
-        assert.equal(Object.hasOwn(array, 0), true);
-        assert.equal(array[0], 42);
-      });
-  },
-  NodeTest
-);
-
-scenario(
-  'from() must construct the subclass before consuming the source like Array.from()',
-  bdd => {
-    bdd
-      .given('a subclass which throws on construction, and a mapper which counts calls', () => {
-        class SubArray extends LastKnownGoodArray<number> {
-          constructor() {
-            throw new Error('Cannot construct.');
-
-            // eslint-disable-next-line no-unreachable
-            super();
-          }
-        }
-
-        const mapperCalls: number[] = [];
-
-        return { mapper: (value: number) => mapperCalls.push(value), mapperCalls, SubArray };
-      })
-      .when('SubArray.from([1], mapper) is called', ({ mapper, SubArray }) =>
-        catchError(() => SubArray.from([1], mapper))
-      )
-      .then('should throw', (_, error) => assert.ok(error instanceof Error))
-      .and('should not call the mapper', ({ mapperCalls }) => assert.deepEqual(mapperCalls, []));
-  },
-  NodeTest
-);
-
-scenario(
   'from() must read Symbol.iterator once like Array.from()',
   bdd => {
     bdd
@@ -212,163 +132,6 @@ scenario(
 );
 
 scenario(
-  'from() and of() must not construct twice when the subclass constructor returns another object',
-  bdd => {
-    bdd
-      .given('a subclass whose constructor returns a native array and counts calls', () => {
-        const counter = { calls: 0 };
-
-        class SubArray extends LastKnownGoodArray<number> {
-          constructor() {
-            super();
-            counter.calls++;
-
-            // eslint-disable-next-line no-constructor-return
-            return [] as unknown as SubArray;
-          }
-        }
-
-        return { counter, SubArray };
-      })
-      .when.oneOf([
-        ['SubArray.of(1) is called', ({ SubArray }) => void SubArray.of(1)],
-        ['SubArray.from([1]) is called', ({ SubArray }) => void SubArray.from([1])]
-      ])
-      .then('should construct once', ({ counter }) => assert.equal(counter.calls, 1));
-  },
-  NodeTest
-);
-
-scenario(
-  'from() must write each mapped element before mapping the next like Array.from()',
-  bdd => {
-    bdd
-      .given('a subclass which exposes its instance during construction', () => {
-        const exposed: { destination?: LastKnownGoodArray<number> | undefined } = {};
-
-        class SubArray extends LastKnownGoodArray<number> {
-          constructor() {
-            super();
-
-            exposed.destination = this;
-          }
-        }
-
-        return { exposed, SubArray };
-      })
-      .and.oneOf([
-        [
-          'an iterable source of 1, 2',
-          precondition => ({ ...precondition, source: [1, 2] as Iterable<number> | ArrayLike<number> })
-        ],
-        [
-          'an array-like source of 1, 2',
-          precondition => ({
-            ...precondition,
-            source: { 0: 1, 1: 2, length: 2 } as Iterable<number> | ArrayLike<number>
-          })
-        ]
-      ])
-      .when('from() is called with a mapper which reads the destination', ({ exposed, source, SubArray }) => [
-        ...SubArray.from(source, (value: number, index: number) => (index ? exposed.destination?.[0] : value))
-      ])
-      .then('should have values [1, 1]', (_, values) => assert.deepEqual(values, [1, 1]));
-  },
-  NodeTest
-);
-
-/** Creates a subclass which exposes its instance during construction. */
-function createExposingSubArray() {
-  const exposed: { destination?: LastKnownGoodArray<number> | undefined } = {};
-
-  class SubArray extends LastKnownGoodArray<number> {
-    constructor() {
-      super();
-
-      exposed.destination = this;
-    }
-  }
-
-  return { exposed, SubArray };
-}
-
-scenario(
-  'checkpoint operations must throw during initialization by from()',
-  bdd => {
-    bdd
-      .given('a subclass which exposes its instance during construction', createExposingSubArray)
-      .when.oneOf<{ error: unknown; values: unknown[] | undefined }>(
-        (
-          [
-            ['checkpoint', checkpoint],
-            ['hasChanges', hasChanges],
-            ['isLocked', isLocked],
-            ['lock', lock],
-            ['restore', restore],
-            ['unlock', unlock]
-          ] as const
-        ).map(([name, operation]) => [
-          `from() is called with a mapper which calls ${name}() on the destination`,
-          ({ exposed, SubArray }) => {
-            const error = catchError(() =>
-              SubArray.from([1], (value: number) => {
-                exposed.destination && operation(exposed.destination);
-
-                return value;
-              })
-            );
-
-            return { error, values: exposed.destination && [...exposed.destination] };
-          }
-        ])
-      )
-      .then('should throw TypeError', (_, { error }) => assert.ok(error instanceof TypeError))
-      .and('the destination should have no values', (_, { values }) => assert.deepEqual(values, []));
-  },
-  NodeTest
-);
-
-scenario(
-  'an object not fully initialized by from() must not be a valid checkpoint target',
-  bdd => {
-    bdd
-      .given('a subclass which exposes its instance during construction', createExposingSubArray)
-      .when('from() is called with a mapper which throws on the second element', ({ exposed, SubArray }) => {
-        catchError(() =>
-          SubArray.from([1, 2], (value: number, index: number) => {
-            if (index) {
-              throw new Error('Mapper failed.');
-            }
-
-            return value;
-          })
-        );
-
-        return exposed.destination;
-      })
-      .then('checkpoint() should throw TypeError', (_, destination) =>
-        assert.throws(() => destination && checkpoint(destination), TypeError)
-      )
-      .and('hasChanges() should throw TypeError', (_, destination) =>
-        assert.throws(() => destination && hasChanges(destination), TypeError)
-      )
-      .and('isLocked() should throw TypeError', (_, destination) =>
-        assert.throws(() => destination && isLocked(destination), TypeError)
-      )
-      .and('lock() should throw TypeError', (_, destination) =>
-        assert.throws(() => destination && lock(destination), TypeError)
-      )
-      .and('restore() should throw TypeError', (_, destination) =>
-        assert.throws(() => destination && restore(destination), TypeError)
-      )
-      .and('unlock() should throw TypeError', (_, destination) =>
-        assert.throws(() => destination && unlock(destination), TypeError)
-      );
-  },
-  NodeTest
-);
-
-scenario(
   'from() must not close the iterator when reading the yielded value throws like Array.from()',
   bdd => {
     bdd
@@ -404,51 +167,20 @@ scenario(
 );
 
 scenario(
-  'from() and of() must throw when the subclass constructor locks the instance',
+  'subclassing must be denied',
   bdd => {
     bdd
-      .given('a subclass which locks and exposes its instance during construction', () => {
-        const exposed: { destination?: LastKnownGoodArray<number> | undefined } = {};
-
-        class LockedSubArray extends LastKnownGoodArray<number> {
-          constructor() {
-            super();
-
-            lock(this);
-            exposed.destination = this;
-          }
-        }
-
-        return { exposed, LockedSubArray };
-      })
-      .when.oneOf<{ error: unknown; values: unknown[] | undefined }>([
+      .given('a subclass', () => class SubArray extends LastKnownGoodArray<number> {})
+      .when.oneOf<unknown>([
+        ['the subclass is constructed', SubArray => catchError(() => new SubArray())],
+        ['from() is called on the subclass', SubArray => catchError(() => SubArray.from([1, 2]))],
+        ['of() is called on the subclass', SubArray => catchError(() => SubArray.of(1, 2))],
         [
-          'from() is called with an iterable',
-          ({ exposed, LockedSubArray }) => {
-            const error = catchError(() => LockedSubArray.from([1, 2, 3]));
-
-            return { error, values: exposed.destination && [...exposed.destination] };
-          }
-        ],
-        [
-          'from() is called with an array-like',
-          ({ exposed, LockedSubArray }) => {
-            const error = catchError(() => LockedSubArray.from({ 0: 1, 1: 2, 2: 3, length: 3 }));
-
-            return { error, values: exposed.destination && [...exposed.destination] };
-          }
-        ],
-        [
-          'of() is called',
-          ({ exposed, LockedSubArray }) => {
-            const error = catchError(() => LockedSubArray.of(1, 2, 3));
-
-            return { error, values: exposed.destination && [...exposed.destination] };
-          }
+          'the class is constructed with another new.target',
+          SubArray => catchError(() => Reflect.construct(LastKnownGoodArray, [], SubArray))
         ]
       ])
-      .then('should throw TypeError', (_, { error }) => assert.ok(error instanceof TypeError))
-      .and('the locked instance should have no values', (_, { values }) => assert.deepEqual(values, []));
+      .then('should throw TypeError', (_, error) => assert.ok(error instanceof TypeError));
   },
   NodeTest
 );
