@@ -1,5 +1,5 @@
 import { Journal, type NativeOperations } from './journal.ts';
-import { checkpoint, lock, restore, unlock } from './symbol.ts';
+import { checkpoint, hasChanges, isLocked, lock, restore, unlock } from './symbol.ts';
 
 // Original methods are used to modify the internal slot of the set, bypassing the overrides.
 const { add: setAdd, clear: setClear, delete: setDelete, forEach: setForEach, has: setHas } = Set.prototype;
@@ -112,6 +112,14 @@ class UnorderedSet<T> extends Set<T> {
 
   [checkpoint](): void {
     this.#journal.checkpoint();
+  }
+
+  [hasChanges](): boolean {
+    return this.#journal.hasChanges();
+  }
+
+  [isLocked](): boolean {
+    return this.#journal.isLocked();
   }
 
   [lock](): void {

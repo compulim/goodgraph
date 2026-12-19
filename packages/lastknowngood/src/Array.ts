@@ -1,4 +1,4 @@
-import { checkpoint, lock, restore, unlock } from './symbol.ts';
+import { checkpoint, hasChanges, isLocked, lock, restore, unlock } from './symbol.ts';
 
 type ArrayState = {
   /** Length of the array at the last checkpoint or restore. */
@@ -400,6 +400,14 @@ class LastKnownGoodArray<T> extends ProxiedArray<T> {
 
   [checkpoint](): void {
     checkpointArray(this.#state);
+  }
+
+  [hasChanges](): boolean {
+    return isDirty(this.#state);
+  }
+
+  [isLocked](): boolean {
+    return this.#state.locked;
   }
 
   [lock](): void {

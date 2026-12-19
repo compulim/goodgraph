@@ -2,7 +2,7 @@ import { scenario } from '@testduet/given-when-then';
 import assert from 'node:assert';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { LastKnownGoodArray } from './Array.ts';
-import { checkpoint, type CheckpointTarget, lock, restore, unlock } from './checkpoint.ts';
+import { checkpoint, type CheckpointTarget, hasChanges, isLocked, lock, restore, unlock } from './checkpoint.ts';
 import { UnorderedMap } from './Map.ts';
 import { UnorderedSet } from './Set.ts';
 
@@ -198,6 +198,49 @@ scenario(
       ])
       .then('should throw', (_, error) => assert.ok(error instanceof TypeError))
       .and('should be empty', array => assert.equal(array.length, 0));
+  },
+  { afterEach, beforeEach, describe, it }
+);
+
+scenario(
+  'isLocked() returns whether the object is locked',
+  bdd => {
+    bdd
+      .given('a set initially with [1]', () => new UnorderedSet([1]))
+      .when('it is read', () => {})
+      .then('isLocked() should return false', set => assert.equal(isLocked(set), false))
+      .when('lock() is called', set => lock(set))
+      .then('isLocked() should return true', set => assert.equal(isLocked(set), true))
+      .when('unlock() is called', set => unlock(set))
+      .then('isLocked() should return false', set => assert.equal(isLocked(set), false));
+  },
+  { afterEach, beforeEach, describe, it }
+);
+
+scenario(
+  'hasChanges() returns whether lock() can be called',
+  bdd => {
+    bdd
+      .given('a set initially with [1]', () => new UnorderedSet([1]))
+      .when('2 is added', set => set.add(2))
+      .then('hasChanges() should return true', set => assert.equal(hasChanges(set), true))
+      .when('checkpoint() is called', set => checkpoint(set))
+      .then('hasChanges() should return false', set => assert.equal(hasChanges(set), false));
+  },
+  { afterEach, beforeEach, describe, it }
+);
+
+scenario(
+  'hasChanges() returns true for changes reverted manually',
+  bdd => {
+    bdd
+      .given('a set initially with [1]', () => new UnorderedSet([1]))
+      .when('2 is added, followed by deleting 2', set => {
+        set.add(2);
+        set.delete(2);
+      })
+      .then('should have values [1]', set => assert.deepEqual(Array.from(set), [1]))
+      .and('hasChanges() should return true', set => assert.equal(hasChanges(set), true));
   },
   { afterEach, beforeEach, describe, it }
 );

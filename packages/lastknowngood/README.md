@@ -32,6 +32,8 @@ restore(array); // [1, 2, 3]
 | `restore(target)`                                | Restores the content to the last known good. Throws `TypeError` for other objects.            |
 | `lock(target)`                                   | Locks the object, see [Lock and unlock](#lock-and-unlock).                                    |
 | `unlock(target)`                                 | Unlocks the object, see [Lock and unlock](#lock-and-unlock).                                  |
+| `isLocked(target)`                               | Returns `true` if the object is locked.                                                       |
+| `hasChanges(target)`                             | Returns `true` if changed since the last checkpoint or restore, i.e. `lock()` will throw.     |
 | `StrictOrderedSet`, `OrderedSet`, `UnorderedSet` | Subclasses of `Set`.                                                                          |
 | `StrictOrderedMap`, `OrderedMap`, `UnorderedMap` | Subclasses of `Map`.                                                                          |
 | `Array`                                          | Subclass of `Array`, `Array.isArray()` returns `true`. Same constructor signature as `Array`. |
@@ -39,7 +41,8 @@ restore(array); // [1, 2, 3]
 - Content passed to the constructor (or `Array.from()`/`Array.of()`) is the initial checkpoint.
 - Only 1 checkpoint is kept, `checkpoint()` replaces the previous one.
 - Only 1 level deep, nested objects are not checkpointed.
-- The `checkpoint`, `restore`, `lock` and `unlock` symbols are registered via `Symbol.for('@compulim/lastknowngood/<name>')`, e.g. `Symbol.for('@compulim/lastknowngood/checkpoint')`, so multiple copies of this package work together.
+- Changes reverted manually (e.g. adding then deleting a value) are still changes for `hasChanges()` and `lock()`, call `checkpoint()` or `restore()` to clear them.
+- The `checkpoint`, `restore`, `lock`, `unlock`, `isLocked` and `hasChanges` symbols are registered via `Symbol.for('@compulim/lastknowngood/<name>')`, e.g. `Symbol.for('@compulim/lastknowngood/checkpoint')`, so multiple copies of this package work together.
 
 ### Lock and unlock
 

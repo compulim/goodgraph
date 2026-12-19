@@ -50,9 +50,19 @@ class Journal<K, V> {
     }
   }
 
+  /** Returns `true` if there are changes since the last checkpoint or restore. */
+  hasChanges(): boolean {
+    return !!this.#original.size;
+  }
+
+  /** Returns `true` if modifications, checkpoint, and restore are disallowed. */
+  isLocked(): boolean {
+    return this.#locked;
+  }
+
   /** Disallows modifications, checkpoint, and restore. Throws if there are changes since the last checkpoint or restore. */
   lock(): void {
-    if (this.#original.size) {
+    if (this.hasChanges()) {
       throw new TypeError('Cannot lock an object with unchecked changes, call checkpoint() or restore() first.');
     }
 

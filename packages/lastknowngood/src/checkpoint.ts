@@ -1,5 +1,7 @@
 import {
   checkpoint as checkpointSymbol,
+  hasChanges as hasChangesSymbol,
+  isLocked as isLockedSymbol,
   lock as lockSymbol,
   restore as restoreSymbol,
   unlock as unlockSymbol
@@ -8,16 +10,18 @@ import {
 /** Object which supports checkpoint and restore, i.e. created by any copies of the `lastknowngood` package. */
 type CheckpointTarget = {
   readonly [checkpointSymbol]: () => void;
+  readonly [hasChangesSymbol]: () => boolean;
+  readonly [isLockedSymbol]: () => boolean;
   readonly [lockSymbol]: () => void;
   readonly [restoreSymbol]: () => void;
   readonly [unlockSymbol]: () => void;
 };
 
-function invoke(
+function invoke<S extends keyof CheckpointTarget>(
   target: unknown,
-  symbol: typeof checkpointSymbol | typeof lockSymbol | typeof restoreSymbol | typeof unlockSymbol,
+  symbol: S,
   name: string
-): void {
+): ReturnType<CheckpointTarget[S]> {
   const operation =
     target !== null && (typeof target === 'object' || typeof target === 'function')
       ? (target as Partial<CheckpointTarget>)[symbol]
@@ -27,7 +31,7 @@ function invoke(
     throw new TypeError(`Cannot ${name}, the object is not created by the "lastknowngood" package.`);
   }
 
-  operation.call(target);
+  return operation.call(target) as ReturnType<CheckpointTarget[S]>;
 }
 
 /**
@@ -37,6 +41,26 @@ function invoke(
  */
 function checkpoint(target: CheckpointTarget): void {
   invoke(target, checkpointSymbol, 'checkpoint');
+}
+
+/**
+ * Returns `true` if there are changes since the last checkpoint or restore, i.e. `lock()` will throw.
+ *
+ * Changes which were reverted manually are still changes, e.g. adding a value then deleting it.
+ *
+ * Throws `TypeError` if the object is not created by the `lastknowngood` package.
+ */
+function hasChanges(target: CheckpointTarget): boolean {
+  return invoke(target, hasChangesSymbol, 'check changes');
+}
+
+/**
+ * Returns `true` if the object is locked.
+ *
+ * Throws `TypeError` if the object is not created by the `lastknowngood` package.
+ */
+function isLocked(target: CheckpointTarget): boolean {
+  return invoke(target, isLockedSymbol, 'check lock');
 }
 
 /**
@@ -70,4 +94,4 @@ function unlock(target: CheckpointTarget): void {
   invoke(target, unlockSymbol, 'unlock');
 }
 
-export { checkpoint, lock, restore, unlock, type CheckpointTarget };
+export { checkpoint, hasChanges, isLocked, lock, restore, unlock, type CheckpointTarget };
