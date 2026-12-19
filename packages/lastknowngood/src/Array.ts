@@ -270,6 +270,11 @@ class ProxiedArray<T> extends globalThis.Array<T> {
   }
 }
 
+/** Defines an element as a data property, same as `CreateDataPropertyOrThrow`. */
+function define(object: object, index: number, value: unknown): void {
+  Object.defineProperty(object, index, { configurable: true, enumerable: true, value, writable: true });
+}
+
 /**
  * Array with checkpoint and restore, the constructor has the same signature as `Array`. Elements passed to the
  * constructor, `Array.from()`, or `Array.of()` become the checkpointed elements.
@@ -333,25 +338,52 @@ class LastKnownGoodArray<T> extends ProxiedArray<T> {
         throw new TypeError('Symbol.iterator of the source must be a function.');
       }
 
-      // Iterables construct with no arguments. Wraps the iterator method, so `Array.from()` does not read it again.
-      return LastKnownGoodArray.#fromItems(this, [], () =>
-        globalThis.Array.from(
-          { [Symbol.iterator]: () => Reflect.apply(iteratorMethod, iterable, []) as Iterator<T> },
-          mapfn as (value: T, index: number) => U,
-          thisArg
-        )
-      );
+      // Iterables construct with no arguments.
+      return LastKnownGoodArray.#fromItems<T | U>(this, [], write => {
+        const iterator = Reflect.apply(iteratorMethod, iterable, []) as Iterator<T>;
+        const next = iterator.next;
+
+        for (let index = 0; ; index++) {
+          const result = Reflect.apply(next, iterator, []) as IteratorResult<T>;
+
+          if (Object(result) !== result) {
+            throw new TypeError('Iterator result must be an object.');
+          }
+
+          if (result.done) {
+            return index;
+          }
+
+          try {
+            // Same as `Array.from()`: writes each element before mapping the next.
+            write(index, mapfn ? Reflect.apply(mapfn, thisArg, [result.value, index]) : result.value);
+          } catch (error) {
+            // Same as `Array.from()`: closes the iterator on abrupt completion, the original error wins.
+            try {
+              iterator.return?.();
+            } catch {
+              // Intentionally ignored.
+            }
+
+            throw error;
+          }
+        }
+      });
     }
 
     // Array-likes construct with the length, elements are read after construction.
     const arrayLike = Object(iterable) as ArrayLike<T>;
     const length = Math.min(Math.max(Math.trunc(+arrayLike.length) || 0, 0), Number.MAX_SAFE_INTEGER);
 
-    return LastKnownGoodArray.#fromItems(this, [length], () =>
-      globalThis.Array.from({ length }, (_, index) =>
-        mapfn ? Reflect.apply(mapfn, thisArg, [arrayLike[index], index]) : arrayLike[index]
-      )
-    );
+    return LastKnownGoodArray.#fromItems<T | U>(this, [length], write => {
+      for (let index = 0; index < length; index++) {
+        const value = arrayLike[index] as T;
+
+        write(index, mapfn ? Reflect.apply(mapfn, thisArg, [value, index]) : value);
+      }
+
+      return length;
+    });
   }
 
   static override of<T>(...items: T[]): LastKnownGoodArray<T> {
@@ -361,7 +393,11 @@ class LastKnownGoodArray<T> extends ProxiedArray<T> {
     }
 
     // Same as `Array.of()`: constructs with the number of items.
-    return LastKnownGoodArray.#fromItems(this, [items.length], () => items);
+    return LastKnownGoodArray.#fromItems(this, [items.length], write => {
+      items.forEach((item, index) => write(index, item));
+
+      return items.length;
+    });
   }
 
   /** Returns `true` if the value is this class or its subclass. */
@@ -372,55 +408,39 @@ class LastKnownGoodArray<T> extends ProxiedArray<T> {
   }
 
   /**
-   * Creates an instance of `this` with the items as checkpointed elements, the items are taken after construction.
-   * Fast path: fills the underlying array directly without going through the traps.
+   * Creates an instance of `this`, then `fill()` writes each element and returns the length. Elements are written
+   * immediately (same as `Array.from()` and `Array.of()`), so the mapper can observe earlier elements. Fast path: fills
+   * the underlying array directly without going through the traps, then checkpoints after successful initialization.
    */
   static #fromItems<T>(
     constructor: typeof LastKnownGoodArray,
     constructorArgs: [number?],
-    getItems: () => T[]
+    fill: (write: (index: number, value: T) => void) => number
   ): LastKnownGoodArray<T> {
     const array = Reflect.construct(constructor, constructorArgs) as LastKnownGoodArray<T>;
-    const items = getItems();
 
     if (!(#state in array)) {
       // Subclass constructor returned another object, fills it the same way as `Array.from()` and `Array.of()`.
-      for (let index = 0; index < items.length; index++) {
-        Object.defineProperty(array, index, {
-          configurable: true,
-          enumerable: true,
-          value: items[index],
-          writable: true
-        });
-      }
-
       // Narrowed to `never` by `#state in`, but the subclass constructor could return anything.
-      (array as { length: number }).length = items.length;
+      const other = array as { length: number };
+
+      other.length = fill((index, value) => define(other, index, value));
 
       return array;
     }
 
     const { target } = array.#state;
 
-    target.length = items.length;
-
-    if (constructor === LastKnownGoodArray) {
-      // Fast path: this class does not define index setters, assignment is cheaper than defining.
-      for (let index = 0; index < items.length; index++) {
-        target[index] = items[index];
-      }
-    } else {
-      // Subclass could define index setters (e.g. `set 0(value) {}`), assigning would invoke them with the raw target
-      // as `this` and leave a hole. Defines instead, same as `Array.from()`, `Array.of()`, and `restoreArray()`.
-      for (let index = 0; index < items.length; index++) {
-        Object.defineProperty(target, index, {
-          configurable: true,
-          enumerable: true,
-          value: items[index],
-          writable: true
-        });
-      }
-    }
+    // Fast path: this class does not define index setters, assignment is cheaper than defining. Subclass could define
+    // index setters (e.g. `set 0(value) {}`), assigning would invoke them with the raw target as `this` and leave a
+    // hole. Defines instead, same as `Array.from()`, `Array.of()`, and `restoreArray()`.
+    target.length = fill(
+      constructor === LastKnownGoodArray
+        ? (index, value) => {
+            target[index] = value;
+          }
+        : (index, value) => define(target, index, value)
+    );
 
     // Elements were written directly, the traps did not mark them as changes.
     reset(array.#state);
