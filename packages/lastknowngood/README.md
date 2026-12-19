@@ -109,6 +109,7 @@ Run `npm run benchmark` to compare against an `Object.freeze()` baseline (checkp
 
 - Changes made via native prototype methods called on the object, e.g. `Set.prototype.add.call(set, 1)` or `Map.prototype.set.call(map, 1, 1)`, modify the content but are not tracked and will not be restored. Supporting them would require a `Proxy` around `Set`/`Map`, which is too expensive for every operation. Always call methods on the object itself.
 - For `Ordered*`, the order is fixed lazily on the next iteration via the object (e.g. `for...of`, `forEach()`, `keys()`, `union()`). Native readers bypassing overridden methods (e.g. `Map.prototype.keys.call(map)`, `Set.prototype.values.call(set)`, `structuredClone()`) may see a stale order until then. Use `StrictOrdered*` if this matters. See [`Map.exception.test.ts`](./src/Map.exception.test.ts) and [`Set.exception.test.ts`](./src/Set.exception.test.ts).
+- `restore()` could ruin live iterators: `Ordered*` and `StrictOrdered*` are restored by reinserting entries, so an iterator or `forEach()` running during `restore()` may revisit entries or never terminate. Avoid calling `restore()` while iterating the same object. See [`Set.exception.test.ts`](./src/Set.exception.test.ts).
 - `Array`:
   - Only elements and `length` can be modified. Setting non-index properties (e.g. `array.value = 1`) throws `TypeError`.
   - Elements must be data properties (accessors and non-writable elements throw `TypeError`), `Object.freeze()`/`Object.preventExtensions()`/`Object.setPrototypeOf()` throw `TypeError`.

@@ -1,6 +1,7 @@
 /// <reference types="node" />
 
 // Regression tests: created in response to review comments or bugs found in self-review.
+// Scenarios passed with `NodeTestTodo` are known bugs which are not fixed yet, they are reported but do not fail the run.
 
 import { scenario } from '@testduet/given-when-then';
 import assert from 'node:assert';
@@ -9,6 +10,7 @@ import { LastKnownGoodArray } from './Array.ts';
 import { hasChanges, isLocked, lock } from './checkpoint.ts';
 
 const NodeTest = { afterEach, beforeEach, describe, it };
+const NodeTestTodo = { afterEach, beforeEach, describe: describe.todo, it };
 
 /** Calls the function and returns the error thrown, or `undefined` if it did not throw. */
 function catchError(fn: () => unknown): unknown {
@@ -237,4 +239,42 @@ scenario(
       .then('should construct once', ({ counter }) => assert.equal(counter.calls, 1));
   },
   NodeTest
+);
+
+scenario(
+  'from() must write each mapped element before mapping the next like Array.from()',
+  bdd => {
+    bdd
+      .given('a subclass which exposes its instance during construction', () => {
+        const exposed: { destination?: LastKnownGoodArray<number> | undefined } = {};
+
+        class SubArray extends LastKnownGoodArray<number> {
+          constructor() {
+            super();
+
+            exposed.destination = this;
+          }
+        }
+
+        return { exposed, SubArray };
+      })
+      .and.oneOf([
+        [
+          'an iterable source of 1, 2',
+          precondition => ({ ...precondition, source: [1, 2] as Iterable<number> | ArrayLike<number> })
+        ],
+        [
+          'an array-like source of 1, 2',
+          precondition => ({
+            ...precondition,
+            source: { 0: 1, 1: 2, length: 2 } as Iterable<number> | ArrayLike<number>
+          })
+        ]
+      ])
+      .when('from() is called with a mapper which reads the destination', ({ exposed, source, SubArray }) => [
+        ...SubArray.from(source, (value: number, index: number) => (index ? exposed.destination?.[0] : value))
+      ])
+      .then('should have values [1, 1]', (_, values) => assert.deepEqual(values, [1, 1]));
+  },
+  NodeTestTodo
 );
