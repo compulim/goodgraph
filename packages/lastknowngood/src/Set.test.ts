@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import { checkpoint, restore } from './checkpoint.ts';
 import { OrderedSet, UnorderedSet } from './Set.ts';
 
-const facility = { afterEach, beforeEach, describe, it };
+const NodeTest = { afterEach, beforeEach, describe, it };
 
 /** Seeded pseudo-random number generator (mulberry32), returns an integer in [0, max). */
 function createRandom(seed: number): (max: number) => number {
@@ -210,7 +210,7 @@ for (const [name, SetClass] of [
         ])
         .then('should behave the same as native Set', (_, mismatches) => assert.deepEqual(mismatches, []));
     },
-    facility
+    NodeTest
   );
 }
 
@@ -293,7 +293,7 @@ scenario(
       })
       .then('should keep iteration order', set => assert.deepEqual([...set], [1, 2, 3]));
   },
-  facility
+  NodeTest
 );
 
 scenario(
@@ -310,5 +310,5 @@ scenario(
       .when('4 is added', set => set.add(4))
       .then('should append 4', set => assert.deepEqual([...set], [2, 3, 1, 4])); // We ignore order, [2, 3, 1, 4] is good.
   },
-  facility
+  NodeTest
 );

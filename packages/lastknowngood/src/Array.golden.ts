@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import { LastKnownGoodArray } from './Array.ts';
 import { checkpoint, restore } from './checkpoint.ts';
 
+const NodeTest = { afterEach, beforeEach, describe, it };
+
 scenario(
   'Golden stories of Array',
   bdd => {
@@ -45,5 +47,5 @@ scenario(
         assert.deepEqual(Object.keys(array), ['0', '2']);
       });
   },
-  { afterEach, beforeEach, describe, it }
+  NodeTest
 );

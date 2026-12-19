@@ -6,6 +6,8 @@ import { checkpoint, type CheckpointTarget, hasChanges, isLocked, lock, restore,
 import { UnorderedMap } from './Map.ts';
 import { UnorderedSet } from './Set.ts';
 
+const NodeTest = { afterEach, beforeEach, describe, it };
+
 /** Calls the function and returns the error thrown, or `undefined` if it did not throw. */
 function catchError(fn: () => unknown): unknown {
   try {
@@ -42,7 +44,7 @@ scenario(
       })
       .then('should have values [1, 2]', set => assert.deepEqual(Array.from(set), [1, 2]));
   },
-  { afterEach, beforeEach, describe, it }
+  NodeTest
 );
 
 scenario(
@@ -62,7 +64,7 @@ scenario(
       })
       .then('should have values [1]', set => assert.deepEqual(Array.from(set), [1]));
   },
-  { afterEach, beforeEach, describe, it }
+  NodeTest
 );
 
 scenario(
@@ -77,7 +79,7 @@ scenario(
       .then('should throw', (_, error) => assert.ok(error instanceof TypeError))
       .and('should have values [1]', set => assert.deepEqual(Array.from(set), [1]));
   },
-  { afterEach, beforeEach, describe, it }
+  NodeTest
 );
 
 scenario(
@@ -91,7 +93,7 @@ scenario(
       })
       .then('should have values [1, 2]', set => assert.deepEqual(Array.from(set), [1, 2]));
   },
-  { afterEach, beforeEach, describe, it }
+  NodeTest
 );
 
 scenario(
@@ -108,7 +110,7 @@ scenario(
       .then('should throw', (_, error) => assert.ok(error instanceof TypeError))
       .and('should have values [1]', set => assert.deepEqual(Array.from(set), [1]));
   },
-  { afterEach, beforeEach, describe, it }
+  NodeTest
 );
 
 scenario(
@@ -123,7 +125,7 @@ scenario(
       })
       .then('should have values [1, 2]', set => assert.deepEqual(Array.from(set), [1, 2]));
   },
-  { afterEach, beforeEach, describe, it }
+  NodeTest
 );
 
 scenario(
@@ -140,7 +142,7 @@ scenario(
       .then('should throw', (_, error) => assert.ok(error instanceof TypeError))
       .and('should have entries [[a, 1]]', map => assert.deepEqual(Array.from(map), [['a', 1]]));
   },
-  { afterEach, beforeEach, describe, it }
+  NodeTest
 );
 
 scenario(
@@ -157,7 +159,7 @@ scenario(
       .then('should throw', (_, error) => assert.ok(error instanceof TypeError))
       .and('should have values [1]', set => assert.deepEqual(Array.from(set), [1]));
   },
-  { afterEach, beforeEach, describe, it }
+  NodeTest
 );
 
 scenario(
@@ -184,7 +186,7 @@ scenario(
       .then('should throw', (_, error) => assert.ok(error instanceof TypeError))
       .and('should have elements [1]', array => assert.deepEqual(Array.from(array), [1]));
   },
-  { afterEach, beforeEach, describe, it }
+  NodeTest
 );
 
 scenario(
@@ -199,7 +201,7 @@ scenario(
       .then('should throw', (_, error) => assert.ok(error instanceof TypeError))
       .and('should be empty', array => assert.equal(array.length, 0));
   },
-  { afterEach, beforeEach, describe, it }
+  NodeTest
 );
 
 scenario(
@@ -214,7 +216,7 @@ scenario(
       .when('unlock() is called', set => unlock(set))
       .then('isLocked() should return false', set => assert.equal(isLocked(set), false));
   },
-  { afterEach, beforeEach, describe, it }
+  NodeTest
 );
 
 scenario(
@@ -227,7 +229,7 @@ scenario(
       .when('checkpoint() is called', set => checkpoint(set))
       .then('hasChanges() should return false', set => assert.equal(hasChanges(set), false));
   },
-  { afterEach, beforeEach, describe, it }
+  NodeTest
 );
 
 scenario(
@@ -242,5 +244,5 @@ scenario(
       .then('should have values [1]', set => assert.deepEqual(Array.from(set), [1]))
       .and('hasChanges() should return true', set => assert.equal(hasChanges(set), true));
   },
-  { afterEach, beforeEach, describe, it }
+  NodeTest
 );

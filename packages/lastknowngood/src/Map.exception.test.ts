@@ -8,6 +8,8 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import { restore } from './checkpoint.ts';
 import { OrderedMap } from './Map.ts';
 
+const NodeTest = { afterEach, beforeEach, describe, it };
+
 scenario(
   'Exception: native readers of OrderedMap may see a stale order after restore()',
   bdd => {
@@ -49,5 +51,5 @@ scenario(
         assert.deepEqual(Array.from(Map.prototype.keys.call(map)), ['a', 'b', 'c'])
       );
   },
-  { afterEach, beforeEach, describe, it }
+  NodeTest
 );

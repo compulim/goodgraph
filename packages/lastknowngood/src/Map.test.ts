@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import { checkpoint, restore } from './checkpoint.ts';
 import { OrderedMap, UnorderedMap } from './Map.ts';
 
-const facility = { afterEach, beforeEach, describe, it };
+const NodeTest = { afterEach, beforeEach, describe, it };
 
 type Entry = [string, number];
 
@@ -213,7 +213,7 @@ for (const [name, MapClass] of [
         ])
         .then('should behave the same as native Map', (_, mismatches) => assert.deepEqual(mismatches, []));
     },
-    facility
+    NodeTest
   );
 }
 
@@ -242,7 +242,7 @@ scenario(
         assert.deepEqual([...map.entries()], ABC);
       });
   },
-  facility
+  NodeTest
 );
 
 scenario(
@@ -280,5 +280,5 @@ scenario(
         )
       );
   },
-  facility
+  NodeTest
 );

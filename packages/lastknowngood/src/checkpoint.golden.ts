@@ -6,6 +6,8 @@ import { checkpoint, lock, restore, unlock, type CheckpointTarget } from './chec
 import { UnorderedMap } from './Map.ts';
 import { UnorderedSet } from './Set.ts';
 
+const NodeTest = { afterEach, beforeEach, describe, it };
+
 scenario(
   'Golden stories of checkpoint() and restore()',
   bdd => {
@@ -17,7 +19,7 @@ scenario(
       .and('lock() should throw TypeError', map => assert.throws(() => lock(map), TypeError))
       .and('unlock() should throw TypeError', map => assert.throws(() => unlock(map), TypeError));
   },
-  { afterEach, beforeEach, describe, it }
+  NodeTest
 );
 
 scenario(
@@ -45,5 +47,5 @@ scenario(
       .when('lock() is called', set => lock(set))
       .then('should not throw because initial values are checked-in', set => assert.ok(set));
   },
-  { afterEach, beforeEach, describe, it }
+  NodeTest
 );

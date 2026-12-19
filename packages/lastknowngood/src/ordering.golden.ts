@@ -9,6 +9,8 @@ import { checkpoint, restore } from './checkpoint.ts';
 import { OrderedMap, StrictOrderedMap, UnorderedMap } from './Map.ts';
 import { OrderedSet, StrictOrderedSet, UnorderedSet } from './Set.ts';
 
+const NodeTest = { afterEach, beforeEach, describe, it };
+
 scenario(
   'Golden stories of UnorderedSet vs. OrderedSet vs. StrictOrderedSet',
   bdd => {
@@ -66,7 +68,7 @@ scenario(
       .and('values() should see the checkpointed order', set => assert.deepEqual(Array.from(set.values()), [1, 2]))
       .and('should be an instance of OrderedSet', set => assert.ok(set instanceof OrderedSet));
   },
-  { afterEach, beforeEach, describe, it }
+  NodeTest
 );
 
 scenario(
@@ -135,5 +137,5 @@ scenario(
       .and('keys() should see the checkpointed order', map => assert.deepEqual(Array.from(map.keys()), ['a', 'b']))
       .and('should be an instance of OrderedMap', map => assert.ok(map instanceof OrderedMap));
   },
-  { afterEach, beforeEach, describe, it }
+  NodeTest
 );

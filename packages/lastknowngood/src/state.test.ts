@@ -6,6 +6,8 @@ import { checkpoint, hasChanges, isLocked, lock, restore, unlock, type Checkpoin
 import { OrderedMap, StrictOrderedMap, UnorderedMap } from './Map.ts';
 import { OrderedSet, StrictOrderedSet, UnorderedSet } from './Set.ts';
 
+const NodeTest = { afterEach, beforeEach, describe, it };
+
 const variants: readonly (readonly [string, () => CheckpointTarget, (target: never) => void])[] = [
   ['UnorderedSet', () => new UnorderedSet([1]), (set: Set<number>) => set.add(2)],
   ['OrderedSet', () => new OrderedSet([1]), (set: Set<number>) => set.add(2)],
@@ -46,7 +48,7 @@ for (const [name, create, change] of variants) {
         .when('restore() is called', target => restore(target))
         .then('hasChanges() should return false', target => assert.equal(hasChanges(target), false));
     },
-    { afterEach, beforeEach, describe, it }
+    NodeTest
   );
 }
 
@@ -59,5 +61,5 @@ scenario(
       .then('hasChanges() should throw', map => assert.throws(() => hasChanges(map), TypeError))
       .and('isLocked() should throw', map => assert.throws(() => isLocked(map), TypeError));
   },
-  { afterEach, beforeEach, describe, it }
+  NodeTest
 );

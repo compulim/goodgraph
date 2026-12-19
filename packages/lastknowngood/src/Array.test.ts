@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import { LastKnownGoodArray } from './Array.ts';
 import { checkpoint, restore } from './checkpoint.ts';
 
-const facility = { afterEach, beforeEach, describe, it };
+const NodeTest = { afterEach, beforeEach, describe, it };
 
 /** Seeded pseudo-random number generator (mulberry32), returns an integer in [0, max). */
 function createRandom(seed: number): (max: number) => number {
@@ -232,5 +232,5 @@ scenario(
       ])
       .then('should behave the same as native array', (_, mismatches) => assert.deepEqual(mismatches, []));
   },
-  facility
+  NodeTest
 );

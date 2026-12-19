@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import { checkpoint, restore } from './checkpoint.ts';
 import { OrderedSet, UnorderedSet } from './Set.ts';
 
+const NodeTest = { afterEach, beforeEach, describe, it };
+
 scenario(
   'Golden stories of UnorderedSet',
   bdd => {
@@ -89,7 +91,7 @@ scenario(
         assert.equal(set.has(3), false);
       });
   },
-  { afterEach, beforeEach, describe, it }
+  NodeTest
 );
 
 scenario(
@@ -113,5 +115,5 @@ scenario(
       .then('should restore the iteration order', set => assert.deepEqual(Array.from(set), [1, 2, 3]))
       .and('should be an instance of Set', set => assert.ok(set instanceof Set));
   },
-  { afterEach, beforeEach, describe, it }
+  NodeTest
 );

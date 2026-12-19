@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import { checkpoint, restore } from './checkpoint.ts';
 import { OrderedMap, UnorderedMap } from './Map.ts';
 
+const NodeTest = { afterEach, beforeEach, describe, it };
+
 scenario(
   'Golden stories of UnorderedMap',
   bdd => {
@@ -46,7 +48,7 @@ scenario(
         ])
       );
   },
-  { afterEach, beforeEach, describe, it }
+  NodeTest
 );
 
 scenario(
@@ -74,5 +76,5 @@ scenario(
         ])
       );
   },
-  { afterEach, beforeEach, describe, it }
+  NodeTest
 );

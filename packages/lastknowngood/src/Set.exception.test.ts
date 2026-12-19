@@ -8,6 +8,8 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import { restore } from './checkpoint.ts';
 import { OrderedSet } from './Set.ts';
 
+const NodeTest = { afterEach, beforeEach, describe, it };
+
 scenario(
   'Exception: native readers of OrderedSet may see a stale order after restore()',
   bdd => {
@@ -33,5 +35,5 @@ scenario(
         assert.deepEqual(Array.from(Set.prototype.values.call(set)), [1, 2, 3])
       );
   },
-  { afterEach, beforeEach, describe, it }
+  NodeTest
 );

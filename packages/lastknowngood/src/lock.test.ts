@@ -6,6 +6,8 @@ import { checkpoint, lock, restore, unlock } from './checkpoint.ts';
 import { OrderedMap, StrictOrderedMap, UnorderedMap } from './Map.ts';
 import { OrderedSet, StrictOrderedSet, UnorderedSet } from './Set.ts';
 
+const NodeTest = { afterEach, beforeEach, describe, it };
+
 const setVariants = [
   ['UnorderedSet', () => new UnorderedSet([1, 2])],
   ['OrderedSet', () => new OrderedSet([1, 2])],
@@ -78,7 +80,7 @@ for (const [name, create] of setVariants) {
         })
         .then('lock() should throw because changes were made', set => assert.throws(() => lock(set), TypeError));
     },
-    { afterEach, beforeEach, describe, it }
+    NodeTest
   );
 }
 
@@ -151,7 +153,7 @@ for (const [name, create] of mapVariants) {
             assert.equal(called, false);
           });
     },
-    { afterEach, beforeEach, describe, it }
+    NodeTest
   );
 }
 
@@ -213,5 +215,5 @@ scenario(
       })
       .then('should read 1, 3', array => assert.deepEqual([...array], [1, 3]));
   },
-  { afterEach, beforeEach, describe, it }
+  NodeTest
 );
