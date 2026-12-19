@@ -30,6 +30,8 @@ restore(array); // [1, 2, 3]
 | ------------------------------------------------ | --------------------------------------------------------------------------------------------- |
 | `checkpoint(target)`                             | Saves the current content as the last known good. Throws `TypeError` for other objects.       |
 | `restore(target)`                                | Restores the content to the last known good. Throws `TypeError` for other objects.            |
+| `lock(target)`                                   | Locks the object, see [Lock and unlock](#lock-and-unlock).                                    |
+| `unlock(target)`                                 | Unlocks the object, see [Lock and unlock](#lock-and-unlock).                                  |
 | `StrictOrderedSet`, `OrderedSet`, `UnorderedSet` | Subclasses of `Set`.                                                                          |
 | `StrictOrderedMap`, `OrderedMap`, `UnorderedMap` | Subclasses of `Map`.                                                                          |
 | `Array`                                          | Subclass of `Array`, `Array.isArray()` returns `true`. Same constructor signature as `Array`. |
@@ -37,7 +39,30 @@ restore(array); // [1, 2, 3]
 - Content passed to the constructor (or `Array.from()`/`Array.of()`) is the initial checkpoint.
 - Only 1 checkpoint is kept, `checkpoint()` replaces the previous one.
 - Only 1 level deep, nested objects are not checkpointed.
-- The `checkpoint` and `restore` symbols are registered via `Symbol.for('@compulim/lastknowngood/checkpoint')` and `Symbol.for('@compulim/lastknowngood/restore')`, so multiple copies of this package work together.
+- The `checkpoint`, `restore`, `lock` and `unlock` symbols are registered via `Symbol.for('@compulim/lastknowngood/<name>')`, e.g. `Symbol.for('@compulim/lastknowngood/checkpoint')`, so multiple copies of this package work together.
+
+### Lock and unlock
+
+```ts
+const set = new OrderedSet([1, 2]);
+
+lock(set);
+set.add(3); // Throws TypeError.
+set.has(1); // Reads are allowed, returns true.
+
+unlock(set);
+set.add(3);
+lock(set); // Throws TypeError, unchecked changes must be checkpointed or restored first.
+checkpoint(set);
+lock(set);
+```
+
+- Objects are unlocked by default.
+- When locked, modifications, `checkpoint()` and `restore()` throw `TypeError`, even if the modification would not change anything (e.g. adding an existing value). Reads are allowed, including `getOrInsert()`/`getOrInsertComputed()` of an existing key.
+- `lock()` throws `TypeError` if there are unchecked changes, call `checkpoint()` or `restore()` first. For `Array`, assigning an element to itself counts as a change.
+- Calling `lock()` on a locked object, or `unlock()` on an unlocked object, does nothing.
+
+See [`lock.golden.ts`](./src/lock.golden.ts) for more examples.
 
 ### Ordered vs. unordered
 
