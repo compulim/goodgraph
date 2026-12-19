@@ -211,3 +211,78 @@ assert.equal(Array.from(structuredClone(set)), [1, 2]); // Would fail on Ordered
 // `StrictOrderedSet`: Eagerly reorder
 
 > AGENT: Build golden stories around 3 different variants and show their differences. Link the test in the doc. Also benchmark them and put the number somewhere (strict ordered is X times slower than ordered, etc.)
+
+## Initial values are checked-in
+
+It doesn't make lot of sense if initial values can be restored to empty. Let's check-in all initial values.
+
+```ts
+import { checkpoint, restore, UnorderedSet } from 'lastknowngood';
+
+const set = new UnorderedSet([1]);
+
+assert.equal(set.has(1), true);
+
+restore(set); // No-op, the initial values are in the checkpoint.
+assert.equal(set.has(1), true);
+```
+
+## Add `lock`/`unlock`
+
+Checkpoint/restore is nice. Another common pattern to pair with them is lock/unlock. This will complete the immutable story.
+
+```ts
+import { checkpoint, lock, restore, unlock, UnorderedSet } from 'lastknowngood';
+
+const set = new UnorderedSet([1]); // Unlocked initially.
+
+lock(set);
+set.add(2); // Should throw, no modifications when the object is locked.
+restore(set); // Should throw, restore would potentially made changes and it is forbidden when the object is locked.
+
+unlock(set);
+set.add(2); // [1, 2].
+lock(set); // Should throw, there are unchecked changes.
+```
+
+### Why should `lock()` throw on unchecked changes?
+
+In parallel universe, what-if `lock`/`unlock` is orthogonal to `checkpoint`/`restore`. There are a few ways these operatives can cross into each other:
+
+- checkpoint -> lock -> restore -> unlock -> checkpoint -> lock -> restore -> unlock
+- lock -> checkpoint -> unlock -> restore -> (... repeat ...)
+- checkpoint -> unlock -> restore -> lock -> (... repeat ...)
+- lock -> restore -> unlock -> checkpoint -> (... repeat ...)
+
+Few patterns:
+
+- lock -> restore: should throw because restore potentially make changes
+- lock -> checkpoint: unusual
+- unlock -> restore: correct
+- unlock -> checkpoint: rare
+- checkpoint -> lock: correct
+- checkpoint -> unlock: correct, open for edit
+- restore -> lock: correct
+- restore -> unlock: rare, restore should be already unlocked
+
+Given the usage pattern is uncommon, we prefer `lock`/`unlock` is being prioritized over `checkpoint`/`restore` and lockdown on usage.
+
+- unlock -> checkpoint/modify/restore -> lock: correct, this is standard pattern
+- lock -> checkpoint/modify/restore: will throw, must be unlocked
+- modify -> lock: will throw, must check-in before locking
+
+### Unlocked by default
+
+To lower learning curve, all objects are unlocked initially and locked explicitly.
+
+### Repeated `lock()` and `unlock()` is no-op
+
+```ts
+set = new Set();
+
+lock(set);
+lock(set); // No-op.
+
+unlock(set);
+unlock(set); // No-op.
+```
