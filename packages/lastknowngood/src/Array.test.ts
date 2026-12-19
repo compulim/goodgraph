@@ -187,6 +187,45 @@ scenario(
       });
 
     bdd
+      .given('a checkpointed array of 10,000 elements', () => {
+        const array = LastKnownGoodArray.from({ length: 10_000 }, (_, index) => index);
+
+        checkpoint(array);
+
+        return array;
+      })
+      .and.oneOf([
+        ['every element is kept', array => array],
+        [
+          'every 3rd element is kept, others are holes',
+          array => {
+            array.forEach((_, index) => index % 3 && delete array[index]);
+            checkpoint(array);
+
+            return array;
+          }
+        ]
+      ])
+      .when('it is truncated in steps with refills in between, then restore() is called', array => {
+        const expected = { keys: Object.keys(array), values: [...array] };
+
+        array.length = 9_000;
+        array.length = 5_000;
+        array[6_000] = -1;
+        array[100] = -1;
+        array.length = 4_000;
+        array.length = 10;
+        restore(array);
+
+        return expected;
+      })
+      .then('should restore the elements and holes', (array, { keys, values }) => {
+        assert.equal(array.length, 10_000);
+        assert.deepEqual(Object.keys(array), keys);
+        assert.deepEqual([...array], values);
+      });
+
+    bdd
       .given('an array of 1, 2, 3', () => new LastKnownGoodArray(1, 2, 3))
       .when('it is read', () => {})
       .then('setting non-index property should throw', array =>

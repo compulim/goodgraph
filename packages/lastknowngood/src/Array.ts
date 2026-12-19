@@ -7,7 +7,7 @@ type ArrayState = {
   checkpointLength: number;
   /** Lowest length since the last checkpoint or restore, elements at or above it are saved when they were truncated. */
   floor: number;
-  /** Existing indices in ascending order, taken on the first large truncation since the last checkpoint or restore. */
+  /** Existing indices in ascending order, taken when a truncation finds too many holes since the last checkpoint or restore. */
   indices: number[] | undefined;
   /** Modifications, checkpoint, and restore are disallowed. */
   locked: boolean;
@@ -20,8 +20,8 @@ type ArrayState = {
 /** Marks an element which was a hole when checkpointed. */
 const ABSENT = Symbol('ABSENT');
 
-/** Maximum number of truncated indices to check one by one, otherwise, existing indices are used to skip holes. */
-const DENSE_TRUNCATION_LIMIT = 1024;
+/** Maximum number of holes to check one by one on truncation, beyond that, existing indices are used to skip holes. */
+const TRUNCATION_HOLE_LIMIT = 1024;
 
 const MAX_ARRAY_LENGTH = 4294967295;
 
@@ -101,14 +101,19 @@ function saveTruncation(state: ArrayState, value: unknown): number {
   const saveElement = (index: number) =>
     index < floor && hasOwn(target, index) && !saved.has(index) && saved.set(index, target[index]);
 
-  if (floor - length <= DENSE_TRUNCATION_LIMIT) {
-    for (let index = length; index < floor; index++) {
-      saveElement(index);
-    }
-  } else {
+  // Checking an index is much cheaper than enumerating all indices, scans the truncated range from the top until too
+  // many holes are found. Dense arrays are O(truncated), the scan is skipped if indices were already enumerated.
+  let index = floor;
+
+  for (let holes = 0; !state.indices && index > length && holes <= TRUNCATION_HOLE_LIMIT;) {
+    hasOwn(target, --index) ? saveElement(index) : holes++;
+  }
+
+  if (index > length) {
     // Sparse arrays could have a large length with few elements, use existing indices to skip holes. The indices are
     // enumerated once per checkpoint, and each truncation only consumes the truncated range, so repeated truncations
-    // do not rescan the surviving elements. Indices filled after enumeration are saved by the traps.
+    // do not rescan the surviving elements. Indices filled after enumeration are saved by the traps. Elements already
+    // saved by the scan above are skipped.
     const indices = (state.indices ||= Object.keys(target).map(Number));
 
     while (indices.length && (indices[indices.length - 1] as number) >= length) {

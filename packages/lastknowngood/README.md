@@ -103,6 +103,7 @@ Content is never cloned. Only the original values of changed items are saved.
 | `checkpoint()`                     | O(changes since last checkpoint)                                              |
 | `restore()`                        | O(changes since last checkpoint), `StrictOrdered*` adds O(n) if order changed |
 | `clear()`                          | O(n), every value is saved                                                    |
+| `Array`: truncate (`length = n`)   | O(truncated), see [Limitations](#limitations) for sparse arrays               |
 
 Run `npm run benchmark` to compare against an `Object.freeze()` baseline (checkpoint freezes the current object, the first write after checkpoint copies it, restore swaps back to the frozen object).
 
@@ -116,3 +117,4 @@ Run `npm run benchmark` to compare against an `Object.freeze()` baseline (checkp
   - Elements must be data properties (accessors and non-writable elements throw `TypeError`), `Object.freeze()`/`Object.preventExtensions()`/`Object.setPrototypeOf()` throw `TypeError`.
   - Methods which create new arrays (e.g. `map()`, `filter()`, `slice()`, `splice()`) return native arrays.
   - Every access goes through a `Proxy`, reads and iterations are slower than native arrays.
+  - Truncating (e.g. `array.length = 0`) checks the truncated indices one by one. If more than 1,024 holes are found, all existing indices are enumerated instead, once per checkpoint. Thus, truncating a sparse array costs O(elements in the array), not O(elements truncated). For example, removing the last 10,000 indices of a 4,000,000-element array with every other index being a hole takes ~150 ms, while the same on a dense array takes ~1 ms.
