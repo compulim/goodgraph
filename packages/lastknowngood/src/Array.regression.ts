@@ -1,6 +1,7 @@
 /// <reference types="node" />
 
 // Regression tests: created in response to review comments or bugs found in self-review.
+// Scenarios passed with `NodeTestTodo` are known bugs which are not fixed yet, they are reported but do not fail the run.
 
 import { scenario } from '@testduet/given-when-then';
 import assert from 'node:assert';
@@ -9,6 +10,7 @@ import { LastKnownGoodArray } from './Array.ts';
 import { hasChanges, isLocked, lock } from './checkpoint.ts';
 
 const NodeTest = { afterEach, beforeEach, describe, it };
+const NodeTestTodo = { afterEach, beforeEach, describe: describe.todo, it };
 
 /** Calls the function and returns the error thrown, or `undefined` if it did not throw. */
 function catchError(fn: () => unknown): unknown {
@@ -125,4 +127,116 @@ scenario(
       });
   },
   NodeTest
+);
+
+scenario(
+  'from() must construct the subclass before consuming the source like Array.from()',
+  bdd => {
+    bdd
+      .given('a subclass which throws on construction, and a mapper which counts calls', () => {
+        class SubArray extends LastKnownGoodArray<number> {
+          constructor() {
+            throw new Error('Cannot construct.');
+
+            // eslint-disable-next-line no-unreachable
+            super();
+          }
+        }
+
+        const mapperCalls: number[] = [];
+
+        return { mapper: (value: number) => mapperCalls.push(value), mapperCalls, SubArray };
+      })
+      .when('SubArray.from([1], mapper) is called', ({ mapper, SubArray }) =>
+        catchError(() => SubArray.from([1], mapper))
+      )
+      .then('should throw', (_, error) => assert.ok(error instanceof Error))
+      .and('should not call the mapper', ({ mapperCalls }) => assert.deepEqual(mapperCalls, []));
+  },
+  NodeTest
+);
+
+scenario(
+  'from() must read Symbol.iterator once like Array.from()',
+  bdd => {
+    bdd
+      .given('an iterable which throws on the second read of Symbol.iterator', () => {
+        let reads = 0;
+
+        return {
+          get [Symbol.iterator]() {
+            if (reads++) {
+              throw new Error('Symbol.iterator must be read once.');
+            }
+
+            return function* () {
+              yield 1;
+              yield 2;
+            };
+          }
+        } as Iterable<number>;
+      })
+      .when('from() is called', iterable => {
+        let array: unknown[] | undefined;
+        const error = catchError(() => (array = LastKnownGoodArray.from(iterable)));
+
+        return { array, error };
+      })
+      .then('should not throw', (_, { error }) => assert.equal(error, undefined))
+      .and('should have values [1, 2]', (_, { array }) => assert.deepEqual(array && [...array], [1, 2]));
+  },
+  NodeTest
+);
+
+scenario(
+  'from() and of() called on an unrelated constructor must construct with the length like native',
+  bdd => {
+    bdd
+      .given('an unrelated constructor which records its arguments', () => {
+        const constructorArgs: unknown[][] = [];
+
+        function Result(this: unknown, ...args: unknown[]) {
+          constructorArgs.push(args);
+        }
+
+        return { constructorArgs, Result };
+      })
+      .when.oneOf([
+        ['of(1, 2) is called on it', ({ Result }) => void Reflect.apply(LastKnownGoodArray.of, Result, [1, 2])],
+        [
+          'from() is called on it with an array-like of length 2',
+          ({ Result }) => void Reflect.apply(LastKnownGoodArray.from, Result, [{ 0: 1, 1: 2, length: 2 }])
+        ]
+      ])
+      .then('should construct once with 2', ({ constructorArgs }) => assert.deepEqual(constructorArgs, [[2]]));
+  },
+  NodeTestTodo
+);
+
+scenario(
+  'from() and of() must not construct twice when the subclass constructor returns another object',
+  bdd => {
+    bdd
+      .given('a subclass whose constructor returns a native array and counts calls', () => {
+        const counter = { calls: 0 };
+
+        class SubArray extends LastKnownGoodArray<number> {
+          constructor() {
+            super();
+            counter.calls++;
+
+            // eslint-disable-next-line no-constructor-return
+            return [] as unknown as SubArray;
+          }
+        }
+
+        return { counter, SubArray };
+      })
+      .when.oneOf([
+        ['SubArray.of(1) is called', ({ SubArray }) => void SubArray.of(1)],
+        ['SubArray.from([1]) is called', ({ SubArray }) => void SubArray.from([1])]
+      ])
+      .then('should construct once', ({ counter }) => assert.equal(counter.calls, 1));
+  },
+  NodeTestTodo
 );

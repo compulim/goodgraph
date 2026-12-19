@@ -314,37 +314,61 @@ class LastKnownGoodArray<T> extends ProxiedArray<T> {
     mapfn?: ((value: T, index: number) => U) | undefined,
     thisArg?: unknown
   ): LastKnownGoodArray<T | U> {
-    // Only `undefined` means no mapper, other values are validated by `Array.from()`.
-    const items: (T | U)[] =
-      mapfn === undefined ? globalThis.Array.from(iterable) : globalThis.Array.from(iterable, mapfn, thisArg);
+    // Same order as `Array.from()`: validates the mapper, reads `Symbol.iterator` once, constructs, then consumes the
+    // source. Only `undefined` means no mapper.
+    if (mapfn !== undefined && typeof mapfn !== 'function') {
+      throw new TypeError('The mapper of from() must be a function.');
+    }
 
-    // Same as `Array.from()`: iterables construct with no arguments, array-likes construct with the length. Reads the
-    // property instead of `in`, so primitives (e.g. strings) work and `undefined` or `null` means not iterable.
-    const constructorArgs: [number?] =
-      (iterable as Partial<Iterable<T>>)[Symbol.iterator] == null ? [items.length] : [];
+    // Reads the property instead of `in`, so primitives (e.g. strings) work and `undefined` or `null` means not iterable.
+    const iteratorMethod = (iterable as Partial<Iterable<T>>)[Symbol.iterator];
 
-    return LastKnownGoodArray.#fromItems(this, items, constructorArgs);
+    if (iteratorMethod != null) {
+      if (typeof iteratorMethod !== 'function') {
+        throw new TypeError('Symbol.iterator of the source must be a function.');
+      }
+
+      // Iterables construct with no arguments. Wraps the iterator method, so `Array.from()` does not read it again.
+      return LastKnownGoodArray.#fromItems(this, [], () =>
+        globalThis.Array.from(
+          { [Symbol.iterator]: () => Reflect.apply(iteratorMethod, iterable, []) as Iterator<T> },
+          mapfn as (value: T, index: number) => U,
+          thisArg
+        )
+      );
+    }
+
+    // Array-likes construct with the length, elements are read after construction.
+    const arrayLike = Object(iterable) as ArrayLike<T>;
+    const length = Math.min(Math.max(Math.trunc(+arrayLike.length) || 0, 0), Number.MAX_SAFE_INTEGER);
+
+    return LastKnownGoodArray.#fromItems(this, [length], () =>
+      globalThis.Array.from({ length }, (_, index) =>
+        mapfn ? Reflect.apply(mapfn, thisArg, [arrayLike[index], index]) : arrayLike[index]
+      )
+    );
   }
 
   static override of<T>(...items: T[]): LastKnownGoodArray<T> {
     // Same as `Array.of()`: constructs with the number of items.
-    return LastKnownGoodArray.#fromItems(this, items, [items.length]);
+    return LastKnownGoodArray.#fromItems(this, [items.length], () => items);
   }
 
   /**
-   * Creates an instance of `this` with the items as checkpointed elements. Fast path: fills the underlying array
-   * directly without going through the traps.
+   * Creates an instance of `this` with the items as checkpointed elements, the items are taken after construction.
+   * Fast path: fills the underlying array directly without going through the traps.
    */
-  static #fromItems<T>(constructor: unknown, items: T[], constructorArgs: [number?]): LastKnownGoodArray<T> {
+  static #fromItems<T>(constructor: unknown, constructorArgs: [number?], getItems: () => T[]): LastKnownGoodArray<T> {
     if (
       typeof constructor !== 'function' ||
       !(constructor === LastKnownGoodArray || constructor.prototype instanceof LastKnownGoodArray)
     ) {
       // Not this class or its subclass (e.g. called via `from.call()`), let `Array.from()` do the work.
-      return Reflect.apply(globalThis.Array.from, constructor, [items]) as LastKnownGoodArray<T>;
+      return Reflect.apply(globalThis.Array.from, constructor, [getItems()]) as LastKnownGoodArray<T>;
     }
 
     const array = Reflect.construct(constructor, constructorArgs) as LastKnownGoodArray<T>;
+    const items = getItems();
 
     if (!(#state in array)) {
       return Reflect.apply(globalThis.Array.from, constructor, [items]) as LastKnownGoodArray<T>;
