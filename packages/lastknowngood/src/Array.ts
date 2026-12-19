@@ -1,6 +1,8 @@
 import { checkpoint, hasChanges, isLocked, lock, restore, unlock } from './symbol.ts';
 
 type ArrayState = {
+  /** Elements or `length` were changed since the last checkpoint or restore, even if the changes were reverted manually. */
+  changed: boolean;
   /** Length of the array at the last checkpoint or restore. */
   checkpointLength: number;
   /** Lowest length since the last checkpoint or restore, elements at or above it are saved when they were truncated. */
@@ -72,7 +74,10 @@ function assertUnlocked({ locked }: ArrayState): void {
 }
 
 /** Saves the checkpointed value of the element before it is changed, elements appended after the checkpoint are not saved. */
-function save({ checkpointLength, saved, target }: ArrayState, index: number): void {
+function save(state: ArrayState, index: number): void {
+  const { checkpointLength, saved, target } = state;
+
+  state.changed = true;
   index < checkpointLength && !saved.has(index) && saved.set(index, hasOwn(target, index) ? target[index] : ABSENT);
 }
 
@@ -80,6 +85,8 @@ function save({ checkpointLength, saved, target }: ArrayState, index: number): v
 function saveTruncation(state: ArrayState, value: unknown): number {
   const length = +(value as number);
   const { floor, saved, target } = state;
+
+  length >>> 0 === length && length !== target.length && (state.changed = true);
 
   // Elements at or above the floor were either saved, holes, or appended after the checkpoint.
   // Invalid length is left to the array to throw `RangeError`.
@@ -110,11 +117,12 @@ function saveTruncation(state: ArrayState, value: unknown): number {
   return length;
 }
 
-function isDirty({ checkpointLength, saved, target }: ArrayState): boolean {
-  return !!saved.size || target.length !== checkpointLength;
+function isDirty({ changed }: ArrayState): boolean {
+  return changed;
 }
 
 function reset(state: ArrayState): void {
+  state.changed = false;
   state.saved.size && state.saved.clear();
   state.checkpointLength = state.floor = state.target.length;
   state.indices = undefined;
@@ -241,6 +249,7 @@ class ProxiedArray<T> extends globalThis.Array<T> {
     super(...items);
 
     const state: ArrayState = {
+      changed: false,
       checkpointLength: this.length,
       floor: this.length,
       indices: undefined,
@@ -301,7 +310,9 @@ class LastKnownGoodArray<T> extends ProxiedArray<T> {
     mapfn?: ((value: T, index: number) => U) | undefined,
     thisArg?: unknown
   ): LastKnownGoodArray<T | U> {
-    const items: (T | U)[] = mapfn ? globalThis.Array.from(iterable, mapfn, thisArg) : globalThis.Array.from(iterable);
+    // Only `undefined` means no mapper, other values are validated by `Array.from()`.
+    const items: (T | U)[] =
+      mapfn === undefined ? globalThis.Array.from(iterable) : globalThis.Array.from(iterable, mapfn, thisArg);
 
     return LastKnownGoodArray.#fromItems(this, items);
   }
@@ -337,7 +348,8 @@ class LastKnownGoodArray<T> extends ProxiedArray<T> {
       target[index] = items[index];
     }
 
-    checkpointArray(array.#state);
+    // Elements were written directly, the traps did not mark them as changes.
+    reset(array.#state);
 
     return array;
   }

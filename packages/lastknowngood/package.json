@@ -35,8 +35,9 @@
     "precommit:publint": "publint",
     "precommit:typescript:production": "tsc --noEmit --project ./src/tsconfig.precommit.production.json",
     "precommit:typescript:test": "tsc --noEmit --project ./src/tsconfig.precommit.test.json",
-    "test": "npm run test:golden && npm run test:unit",
+    "test": "npm run test:golden && npm run test:regression && npm run test:unit",
     "test:golden": "node --experimental-test-coverage --experimental-test-isolation=none --test **/*.golden.ts",
+    "test:regression": "node --experimental-test-coverage --experimental-test-isolation=none --test **/*.regression.ts",
     "test:unit": "node --experimental-test-coverage --experimental-test-isolation=none --test"
   },
   "devDependencies": {
