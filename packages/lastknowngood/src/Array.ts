@@ -318,18 +318,24 @@ class LastKnownGoodArray<T> extends ProxiedArray<T> {
     const items: (T | U)[] =
       mapfn === undefined ? globalThis.Array.from(iterable) : globalThis.Array.from(iterable, mapfn, thisArg);
 
-    return LastKnownGoodArray.#fromItems(this, items);
+    // Same as `Array.from()`: iterables construct with no arguments, array-likes construct with the length. Reads the
+    // property instead of `in`, so primitives (e.g. strings) work and `undefined` or `null` means not iterable.
+    const constructorArgs: [number?] =
+      (iterable as Partial<Iterable<T>>)[Symbol.iterator] == null ? [items.length] : [];
+
+    return LastKnownGoodArray.#fromItems(this, items, constructorArgs);
   }
 
   static override of<T>(...items: T[]): LastKnownGoodArray<T> {
-    return LastKnownGoodArray.#fromItems(this, items);
+    // Same as `Array.of()`: constructs with the number of items.
+    return LastKnownGoodArray.#fromItems(this, items, [items.length]);
   }
 
   /**
    * Creates an instance of `this` with the items as checkpointed elements. Fast path: fills the underlying array
    * directly without going through the traps.
    */
-  static #fromItems<T>(constructor: unknown, items: T[]): LastKnownGoodArray<T> {
+  static #fromItems<T>(constructor: unknown, items: T[], constructorArgs: [number?]): LastKnownGoodArray<T> {
     if (
       typeof constructor !== 'function' ||
       !(constructor === LastKnownGoodArray || constructor.prototype instanceof LastKnownGoodArray)
@@ -338,7 +344,7 @@ class LastKnownGoodArray<T> extends ProxiedArray<T> {
       return Reflect.apply(globalThis.Array.from, constructor, [items]) as LastKnownGoodArray<T>;
     }
 
-    const array = new (constructor as typeof LastKnownGoodArray<T>)();
+    const array = Reflect.construct(constructor, constructorArgs) as LastKnownGoodArray<T>;
 
     if (!(#state in array)) {
       return Reflect.apply(globalThis.Array.from, constructor, [items]) as LastKnownGoodArray<T>;
