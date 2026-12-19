@@ -2,9 +2,20 @@ import { scenario } from '@testduet/given-when-then';
 import assert from 'node:assert';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { checkpoint, restore } from './checkpoint.ts';
-import { OrderedMap, UnorderedMap } from './Map.ts';
+import { OrderedMap, StrictOrderedMap, UnorderedMap } from './Map.ts';
 
 const NodeTest = { afterEach, beforeEach, describe, it };
+
+/** Calls the function and returns the error thrown, or `undefined` if it did not throw. */
+function catchError(fn: () => unknown): unknown {
+  try {
+    fn();
+  } catch (error) {
+    return error;
+  }
+
+  return undefined;
+}
 
 type Entry = [string, number];
 
@@ -279,6 +290,43 @@ scenario(
           ]
         )
       );
+  },
+  NodeTest
+);
+
+scenario(
+  'subclassing must be denied',
+  bdd => {
+    bdd
+      .given('nothing', () => undefined)
+      .when.oneOf<unknown>([
+        [
+          'a subclass of UnorderedMap is constructed',
+          () => catchError(() => new (class extends UnorderedMap<number, number> {})())
+        ],
+        [
+          'a subclass of OrderedMap is constructed',
+          () => catchError(() => new (class extends OrderedMap<number, number> {})())
+        ],
+        [
+          'a subclass of StrictOrderedMap is constructed',
+          () => catchError(() => new (class extends StrictOrderedMap<number, number> {})())
+        ],
+        [
+          'UnorderedMap is constructed with another new.target',
+          () => catchError(() => Reflect.construct(UnorderedMap, [], class {}))
+        ]
+      ])
+      .then('should throw TypeError', (_, error) => assert.ok(error instanceof TypeError));
+
+    bdd
+      .given('nothing', () => undefined)
+      .when.oneOf<unknown>([
+        ['UnorderedMap is constructed', () => new UnorderedMap()],
+        ['OrderedMap is constructed', () => new OrderedMap()],
+        ['StrictOrderedMap is constructed', () => new StrictOrderedMap()]
+      ])
+      .then('should construct', (_, map) => assert.ok(map instanceof Map));
   },
   NodeTest
 );

@@ -24,11 +24,23 @@ const operations: NativeOperations<unknown, true> = {
  *   restored to the end. Use `OrderedSet` to bring back the checkpointed order.
  * - `checkpoint()` and `restore()` are O(changes), except `clear()` is O(n).
  * - Calling `Set.prototype.add/delete/clear` directly on the set bypasses change tracking and is not supported.
+ * - It cannot be subclassed, constructing a subclass throws `TypeError`.
  */
 class UnorderedSet<T> extends Set<T> {
   constructor(initial?: Iterable<T> | null | undefined) {
     // Values are not passed to `Set`, otherwise, it will call the overridden `add()` before the journal is ready.
     super();
+
+    // Subclass could run code before the instance is fully initialized, or override members used by the constructor.
+    if (
+      new.target !== UnorderedSet &&
+      // eslint-disable-next-line @typescript-eslint/no-use-before-define
+      new.target !== OrderedSet &&
+      // eslint-disable-next-line @typescript-eslint/no-use-before-define
+      new.target !== StrictOrderedSet
+    ) {
+      throw new TypeError('UnorderedSet, OrderedSet, and StrictOrderedSet cannot be subclassed.');
+    }
 
     if (initial !== null && typeof initial !== 'undefined') {
       for (const value of initial) {

@@ -32,11 +32,23 @@ const operations: NativeOperations<unknown, unknown> = {
  *   restored to the end. Use `OrderedMap` to bring back the checkpointed order.
  * - `checkpoint()` and `restore()` are O(changes), except `clear()` is O(n).
  * - Calling `Map.prototype.set/delete/clear` directly on the map bypasses change tracking and is not supported.
+ * - It cannot be subclassed, constructing a subclass throws `TypeError`.
  */
 class UnorderedMap<K, V> extends Map<K, V> {
   constructor(initial?: Iterable<readonly [K, V]> | null | undefined) {
     // Entries are not passed to `Map`, otherwise, it will call the overridden `set()` before the journal is ready.
     super();
+
+    // Subclass could run code before the instance is fully initialized, or override members used by the constructor.
+    if (
+      new.target !== UnorderedMap &&
+      // eslint-disable-next-line @typescript-eslint/no-use-before-define
+      new.target !== OrderedMap &&
+      // eslint-disable-next-line @typescript-eslint/no-use-before-define
+      new.target !== StrictOrderedMap
+    ) {
+      throw new TypeError('UnorderedMap, OrderedMap, and StrictOrderedMap cannot be subclassed.');
+    }
 
     if (initial !== null && typeof initial !== 'undefined') {
       for (const entry of initial) {

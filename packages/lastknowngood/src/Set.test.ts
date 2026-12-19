@@ -2,9 +2,20 @@ import { scenario } from '@testduet/given-when-then';
 import assert from 'node:assert';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { checkpoint, restore } from './checkpoint.ts';
-import { OrderedSet, UnorderedSet } from './Set.ts';
+import { OrderedSet, StrictOrderedSet, UnorderedSet } from './Set.ts';
 
 const NodeTest = { afterEach, beforeEach, describe, it };
+
+/** Calls the function and returns the error thrown, or `undefined` if it did not throw. */
+function catchError(fn: () => unknown): unknown {
+  try {
+    fn();
+  } catch (error) {
+    return error;
+  }
+
+  return undefined;
+}
 
 /** Seeded pseudo-random number generator (mulberry32), returns an integer in [0, max). */
 function createRandom(seed: number): (max: number) => number {
@@ -280,18 +291,6 @@ scenario(
         restore(set);
       })
       .then('should iterate in checkpointed order', set => assert.deepEqual([...set], [1, 2, 3, 4, 5, 6]));
-
-    bdd
-      .given('a subclass of OrderedSet', () => {
-        class MySet<T> extends OrderedSet<T> {}
-
-        return new MySet([1, 2, 3]);
-      })
-      .when('1 is deleted, then restore() is called', set => {
-        set.delete(1);
-        restore(set);
-      })
-      .then('should keep iteration order', set => assert.deepEqual([...set], [1, 2, 3]));
   },
   NodeTest
 );
@@ -309,6 +308,43 @@ scenario(
       .and('should not be an OrderedSet', set => assert.ok(!(set instanceof OrderedSet)))
       .when('4 is added', set => set.add(4))
       .then('should append 4', set => assert.deepEqual([...set], [2, 3, 1, 4])); // We ignore order, [2, 3, 1, 4] is good.
+  },
+  NodeTest
+);
+
+scenario(
+  'subclassing must be denied',
+  bdd => {
+    bdd
+      .given('nothing', () => undefined)
+      .when.oneOf<unknown>([
+        [
+          'a subclass of UnorderedSet is constructed',
+          () => catchError(() => new (class extends UnorderedSet<number> {})())
+        ],
+        [
+          'a subclass of OrderedSet is constructed',
+          () => catchError(() => new (class extends OrderedSet<number> {})())
+        ],
+        [
+          'a subclass of StrictOrderedSet is constructed',
+          () => catchError(() => new (class extends StrictOrderedSet<number> {})())
+        ],
+        [
+          'UnorderedSet is constructed with another new.target',
+          () => catchError(() => Reflect.construct(UnorderedSet, [], class {}))
+        ]
+      ])
+      .then('should throw TypeError', (_, error) => assert.ok(error instanceof TypeError));
+
+    bdd
+      .given('nothing', () => undefined)
+      .when.oneOf<unknown>([
+        ['UnorderedSet is constructed', () => new UnorderedSet()],
+        ['OrderedSet is constructed', () => new OrderedSet()],
+        ['StrictOrderedSet is constructed', () => new StrictOrderedSet()]
+      ])
+      .then('should construct', (_, set) => assert.ok(set instanceof Set));
   },
   NodeTest
 );
