@@ -346,11 +346,23 @@ scenario(
 
         return exposed.destination;
       })
-      .then('hasChanges() should throw TypeError', (_, destination) =>
+      .then('checkpoint() should throw TypeError', (_, destination) =>
+        assert.throws(() => destination && checkpoint(destination), TypeError)
+      )
+      .and('hasChanges() should throw TypeError', (_, destination) =>
         assert.throws(() => destination && hasChanges(destination), TypeError)
+      )
+      .and('isLocked() should throw TypeError', (_, destination) =>
+        assert.throws(() => destination && isLocked(destination), TypeError)
+      )
+      .and('lock() should throw TypeError', (_, destination) =>
+        assert.throws(() => destination && lock(destination), TypeError)
       )
       .and('restore() should throw TypeError', (_, destination) =>
         assert.throws(() => destination && restore(destination), TypeError)
+      )
+      .and('unlock() should throw TypeError', (_, destination) =>
+        assert.throws(() => destination && unlock(destination), TypeError)
       );
   },
   NodeTest
