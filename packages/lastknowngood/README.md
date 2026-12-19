@@ -58,7 +58,7 @@ lock(set);
 ```
 
 - Objects are unlocked by default.
-- When locked, calling a modifying method (e.g. `add()`, `set()`, `delete()`, `clear()`, `getOrInsert()`, `getOrInsertComputed()`, assigning to an array element or `length`), `checkpoint()` or `restore()` throws `TypeError`, even if the call would not change anything (e.g. adding an existing value, or `getOrInsert()` of an existing key). Reads are allowed.
+- When locked, any member which could make a change throws `TypeError`, even if the call would not change anything, e.g. `map.set()` of the same value, `set.add()` of an existing value, `map.getOrInsert()` of an existing key, `array.sort()` of 1 element, or `array.push()` of nothing. This includes `checkpoint()`, `restore()`, `add()`, `set()`, `delete()`, `clear()`, `getOrInsert()`, `getOrInsertComputed()`, mutating array methods (`copyWithin()`, `fill()`, `pop()`, `push()`, `reverse()`, `shift()`, `sort()`, `splice()`, `unshift()`), and assigning or deleting array elements or `length`. Reads are allowed. See [`lock.golden.ts`](./src/lock.golden.ts).
 - `lock()` throws `TypeError` if there are unchecked changes, call `checkpoint()` or `restore()` first. Writing the same value, e.g. `map.set(1, map.get(1))`, is not a change for `Map`/`Set`, but `array[0] = array[0]` is a change for `Array`.
 - Calling `lock()` on a locked object, or `unlock()` on an unlocked object, does nothing.
 

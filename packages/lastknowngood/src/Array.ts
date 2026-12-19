@@ -342,6 +342,62 @@ class LastKnownGoodArray<T> extends ProxiedArray<T> {
     return array;
   }
 
+  // Mutating methods throw when locked, even if they would not write anything (e.g. `sort()` of 1 element).
+  override copyWithin(...args: Parameters<T[]['copyWithin']>): this {
+    assertUnlocked(this.#state);
+
+    return super.copyWithin(...args);
+  }
+
+  override fill(...args: Parameters<T[]['fill']>): this {
+    assertUnlocked(this.#state);
+
+    return super.fill(...args);
+  }
+
+  override pop(): T | undefined {
+    assertUnlocked(this.#state);
+
+    return super.pop();
+  }
+
+  override push(...items: T[]): number {
+    assertUnlocked(this.#state);
+
+    return super.push(...items);
+  }
+
+  override reverse(): T[] {
+    assertUnlocked(this.#state);
+
+    return super.reverse();
+  }
+
+  override shift(): T | undefined {
+    assertUnlocked(this.#state);
+
+    return super.shift();
+  }
+
+  override sort(...args: Parameters<T[]['sort']>): this {
+    assertUnlocked(this.#state);
+
+    return super.sort(...args);
+  }
+
+  override splice(...args: [start: number, deleteCount?: number, ...items: T[]]): T[] {
+    assertUnlocked(this.#state);
+
+    // Forwards the exact arguments, `splice(0)` and `splice(0, undefined)` are different.
+    return Reflect.apply(super.splice, this, args) as T[];
+  }
+
+  override unshift(...items: T[]): number {
+    assertUnlocked(this.#state);
+
+    return super.unshift(...items);
+  }
+
   [checkpoint](): void {
     checkpointArray(this.#state);
   }
