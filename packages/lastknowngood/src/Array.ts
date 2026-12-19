@@ -84,20 +84,28 @@ function save(state: ArrayState, index: number): void {
   index < checkpointLength && !saved.has(index) && saved.set(index, hasOwn(target, index) ? target[index] : ABSENT);
 }
 
-/** Converts the length once, and saves elements which will be removed by setting the length of the array to it. */
+/**
+ * Converts the length like native arrays, and saves elements which will be removed by setting the length of the array
+ * to it. The converted number is returned, so the array will not convert it again.
+ */
 function saveTruncation(state: ArrayState, value: unknown): number {
-  const length = +(value as number);
+  // Like native arrays, convert twice (`ToUint32()`, then `ToNumber()`) and throw if they differ.
+  const length = +(value as number) >>> 0;
+  const numberLength = +(value as number);
 
   // Coercion could run user code (e.g. `valueOf()` calling `lock()`), recheck before saving or modifying anything.
   assertUnlocked(state);
 
+  if (length !== numberLength) {
+    throw new RangeError('Invalid array length');
+  }
+
   const { floor, saved, target } = state;
 
-  length >>> 0 === length && length !== target.length && (state.changed = true);
+  length !== target.length && (state.changed = true);
 
   // Elements at or above the floor were either saved, holes, or appended after the checkpoint.
-  // Invalid length is left to the array to throw `RangeError`.
-  if (length >>> 0 !== length || length >= floor) {
+  if (length >= floor) {
     return length;
   }
 
