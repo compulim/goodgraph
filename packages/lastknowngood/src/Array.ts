@@ -314,6 +314,11 @@ class LastKnownGoodArray<T> extends ProxiedArray<T> {
     mapfn?: ((value: T, index: number) => U) | undefined,
     thisArg?: unknown
   ): LastKnownGoodArray<T | U> {
+    if (!LastKnownGoodArray.#isConstructor(this)) {
+      // Not this class or its subclass (e.g. called via `from.call()`), let `Array.from()` do the work.
+      return Reflect.apply(globalThis.Array.from, this, [iterable, mapfn, thisArg]) as LastKnownGoodArray<T | U>;
+    }
+
     // Same order as `Array.from()`: validates the mapper, reads `Symbol.iterator` once, constructs, then consumes the
     // source. Only `undefined` means no mapper.
     if (mapfn !== undefined && typeof mapfn !== 'function') {
@@ -350,28 +355,49 @@ class LastKnownGoodArray<T> extends ProxiedArray<T> {
   }
 
   static override of<T>(...items: T[]): LastKnownGoodArray<T> {
+    if (!LastKnownGoodArray.#isConstructor(this)) {
+      // Not this class or its subclass (e.g. called via `of.call()`), let `Array.of()` do the work.
+      return Reflect.apply(globalThis.Array.of, this, items) as LastKnownGoodArray<T>;
+    }
+
     // Same as `Array.of()`: constructs with the number of items.
     return LastKnownGoodArray.#fromItems(this, [items.length], () => items);
+  }
+
+  /** Returns `true` if the value is this class or its subclass. */
+  static #isConstructor(value: unknown): value is typeof LastKnownGoodArray {
+    return (
+      typeof value === 'function' && (value === LastKnownGoodArray || value.prototype instanceof LastKnownGoodArray)
+    );
   }
 
   /**
    * Creates an instance of `this` with the items as checkpointed elements, the items are taken after construction.
    * Fast path: fills the underlying array directly without going through the traps.
    */
-  static #fromItems<T>(constructor: unknown, constructorArgs: [number?], getItems: () => T[]): LastKnownGoodArray<T> {
-    if (
-      typeof constructor !== 'function' ||
-      !(constructor === LastKnownGoodArray || constructor.prototype instanceof LastKnownGoodArray)
-    ) {
-      // Not this class or its subclass (e.g. called via `from.call()`), let `Array.from()` do the work.
-      return Reflect.apply(globalThis.Array.from, constructor, [getItems()]) as LastKnownGoodArray<T>;
-    }
-
+  static #fromItems<T>(
+    constructor: typeof LastKnownGoodArray,
+    constructorArgs: [number?],
+    getItems: () => T[]
+  ): LastKnownGoodArray<T> {
     const array = Reflect.construct(constructor, constructorArgs) as LastKnownGoodArray<T>;
     const items = getItems();
 
     if (!(#state in array)) {
-      return Reflect.apply(globalThis.Array.from, constructor, [items]) as LastKnownGoodArray<T>;
+      // Subclass constructor returned another object, fills it the same way as `Array.from()` and `Array.of()`.
+      for (let index = 0; index < items.length; index++) {
+        Object.defineProperty(array, index, {
+          configurable: true,
+          enumerable: true,
+          value: items[index],
+          writable: true
+        });
+      }
+
+      // Narrowed to `never` by `#state in`, but the subclass constructor could return anything.
+      (array as { length: number }).length = items.length;
+
+      return array;
     }
 
     const { target } = array.#state;

@@ -1,7 +1,6 @@
 /// <reference types="node" />
 
 // Regression tests: created in response to review comments or bugs found in self-review.
-// Scenarios passed with `NodeTestTodo` are known bugs which are not fixed yet, they are reported but do not fail the run.
 
 import { scenario } from '@testduet/given-when-then';
 import assert from 'node:assert';
@@ -10,7 +9,6 @@ import { LastKnownGoodArray } from './Array.ts';
 import { hasChanges, isLocked, lock } from './checkpoint.ts';
 
 const NodeTest = { afterEach, beforeEach, describe, it };
-const NodeTestTodo = { afterEach, beforeEach, describe: describe.todo, it };
 
 /** Calls the function and returns the error thrown, or `undefined` if it did not throw. */
 function catchError(fn: () => unknown): unknown {
@@ -210,7 +208,7 @@ scenario(
       ])
       .then('should construct once with 2', ({ constructorArgs }) => assert.deepEqual(constructorArgs, [[2]]));
   },
-  NodeTestTodo
+  NodeTest
 );
 
 scenario(
@@ -238,5 +236,5 @@ scenario(
       ])
       .then('should construct once', ({ counter }) => assert.equal(counter.calls, 1));
   },
-  NodeTestTodo
+  NodeTest
 );
