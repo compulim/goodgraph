@@ -1,5 +1,5 @@
 import { Journal, type NativeOperations } from './journal.ts';
-import { checkpoint, restore } from './symbol.ts';
+import { checkpoint, lock, restore, unlock } from './symbol.ts';
 
 // Original methods are used to modify the internal slot of the map, bypassing the overrides.
 const {
@@ -92,6 +92,9 @@ class UnorderedMap<K, V> extends Map<K, V> {
       return mapGet.call(this, key) as V;
     }
 
+    // Throws before calling the callback.
+    this.#journal.assertUnlocked();
+
     // Same as `Map.prototype.getOrInsertComputed`, `-0` is normalized before calling the callback.
     const normalizedKey = (Object.is(key, -0) ? 0 : key) as K;
     const value = callback(normalizedKey);
@@ -130,10 +133,18 @@ class UnorderedMap<K, V> extends Map<K, V> {
     this.#journal.checkpoint();
   }
 
+  [lock](): void {
+    this.#journal.lock();
+  }
+
   [restore](): void {
     this.#journal.restore();
     // eslint-disable-next-line @typescript-eslint/no-use-before-define
     this instanceof StrictOrderedMap && this.#journal.reorder();
+  }
+
+  [unlock](): void {
+    this.#journal.unlock();
   }
 }
 

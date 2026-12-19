@@ -1,12 +1,23 @@
-import { checkpoint as checkpointSymbol, restore as restoreSymbol } from './symbol.ts';
+import {
+  checkpoint as checkpointSymbol,
+  lock as lockSymbol,
+  restore as restoreSymbol,
+  unlock as unlockSymbol
+} from './symbol.ts';
 
 /** Object which supports checkpoint and restore, i.e. created by any copies of the `lastknowngood` package. */
 type CheckpointTarget = {
   readonly [checkpointSymbol]: () => void;
+  readonly [lockSymbol]: () => void;
   readonly [restoreSymbol]: () => void;
+  readonly [unlockSymbol]: () => void;
 };
 
-function invoke(target: unknown, symbol: typeof checkpointSymbol | typeof restoreSymbol, name: string): void {
+function invoke(
+  target: unknown,
+  symbol: typeof checkpointSymbol | typeof lockSymbol | typeof restoreSymbol | typeof unlockSymbol,
+  name: string
+): void {
   const operation =
     target !== null && (typeof target === 'object' || typeof target === 'function')
       ? (target as Partial<CheckpointTarget>)[symbol]
@@ -22,20 +33,41 @@ function invoke(target: unknown, symbol: typeof checkpointSymbol | typeof restor
 /**
  * Saves all changes made since the last checkpoint or restore, only the last checkpoint is kept.
  *
- * Throws `TypeError` if the object is not created by the `lastknowngood` package.
+ * Throws `TypeError` if the object is locked, or is not created by the `lastknowngood` package.
  */
 function checkpoint(target: CheckpointTarget): void {
   invoke(target, checkpointSymbol, 'checkpoint');
 }
 
 /**
+ * Disallows modifications, `checkpoint()`, and `restore()` until `unlock()` is called. Calling it on a locked object is
+ * no-op.
+ *
+ * Throws `TypeError` if there are changes since the last checkpoint or restore, or the object is not created by the
+ * `lastknowngood` package.
+ */
+function lock(target: CheckpointTarget): void {
+  invoke(target, lockSymbol, 'lock');
+}
+
+/**
  * Discards all changes made since the last checkpoint or restore. Without a checkpoint, restores to the content passed
  * to the constructor.
  *
- * Throws `TypeError` if the object is not created by the `lastknowngood` package.
+ * Throws `TypeError` if the object is locked, or is not created by the `lastknowngood` package.
  */
 function restore(target: CheckpointTarget): void {
   invoke(target, restoreSymbol, 'restore');
 }
 
-export { checkpoint, restore, type CheckpointTarget };
+/**
+ * Allows modifications, `checkpoint()`, and `restore()`. Objects are unlocked initially, calling it on an unlocked
+ * object is no-op.
+ *
+ * Throws `TypeError` if the object is not created by the `lastknowngood` package.
+ */
+function unlock(target: CheckpointTarget): void {
+  invoke(target, unlockSymbol, 'unlock');
+}
+
+export { checkpoint, lock, restore, unlock, type CheckpointTarget };

@@ -1,4 +1,4 @@
-import { checkpoint, restore } from './symbol.ts';
+import { checkpoint, lock, restore, unlock } from './symbol.ts';
 
 type ArrayState = {
   /** Length of the array at the last checkpoint or restore. */
@@ -7,6 +7,8 @@ type ArrayState = {
   floor: number;
   /** Existing indices in ascending order, taken on the first large truncation since the last checkpoint or restore. */
   indices: number[] | undefined;
+  /** Modifications, checkpoint, and restore are disallowed. */
+  locked: boolean;
   /** Checkpointed values of elements which were changed since the last checkpoint or restore, `ABSENT` marks a hole. */
   readonly saved: Map<number, unknown>;
   /** The genuine array which is the proxy target, it only has elements and `length`, all elements are data properties. */
@@ -62,6 +64,13 @@ function assertIndex(key: string | symbol): number {
   return index;
 }
 
+/** Throws if the array is locked, must be called before any modifications. */
+function assertUnlocked({ locked }: ArrayState): void {
+  if (locked) {
+    throw new TypeError('Cannot modify a locked object, call unlock() first.');
+  }
+}
+
 /** Saves the checkpointed value of the element before it is changed, elements appended after the checkpoint are not saved. */
 function save({ checkpointLength, saved, target }: ArrayState, index: number): void {
   index < checkpointLength && !saved.has(index) && saved.set(index, hasOwn(target, index) ? target[index] : ABSENT);
@@ -113,11 +122,14 @@ function reset(state: ArrayState): void {
 
 /** Saves all changes, O(changes). */
 function checkpointArray(state: ArrayState): void {
+  assertUnlocked(state);
   isDirty(state) && reset(state);
 }
 
 /** Discards all changes, O(changes). */
 function restoreArray(state: ArrayState): void {
+  assertUnlocked(state);
+
   if (!isDirty(state)) {
     return;
   }
@@ -137,12 +149,23 @@ function restoreArray(state: ArrayState): void {
   reset(state);
 }
 
+/** Disallows modifications, checkpoint, and restore. Throws if there are changes since the last checkpoint or restore. */
+function lockArray(state: ArrayState): void {
+  if (isDirty(state)) {
+    throw new TypeError('Cannot lock an object with unchecked changes, call checkpoint() or restore() first.');
+  }
+
+  state.locked = true;
+}
+
 /** Creates the proxy of the genuine array, only writes are trapped, reads are forwarded to the array as-is. */
 function createProxy(state: ArrayState): unknown[] {
   const { target } = state;
 
   const proxy: unknown[] = new Proxy(target, {
     defineProperty(_, key, descriptor) {
+      assertUnlocked(state);
+
       if (key === 'length') {
         if (descriptor.writable === false) {
           throw new TypeError('Cannot make length of the array non-writable.');
@@ -172,6 +195,8 @@ function createProxy(state: ArrayState): unknown[] {
       });
     },
     deleteProperty(_, key) {
+      assertUnlocked(state);
+
       const index = toIndex(key);
 
       // Non-index properties other than `length` never exist, deleting them is no-op.
@@ -187,6 +212,8 @@ function createProxy(state: ArrayState): unknown[] {
         // Objects inheriting from the array (e.g. Object.create(array)) do not modify the array.
         return Reflect.set(target, key, value, receiver);
       }
+
+      assertUnlocked(state);
 
       if (key === 'length') {
         return Reflect.set(target, key, saveTruncation(state, value));
@@ -217,6 +244,7 @@ class ProxiedArray<T> extends globalThis.Array<T> {
       checkpointLength: this.length,
       floor: this.length,
       indices: undefined,
+      locked: false,
       saved: new Map(),
       target: this
     };
@@ -318,8 +346,16 @@ class LastKnownGoodArray<T> extends ProxiedArray<T> {
     checkpointArray(this.#state);
   }
 
+  [lock](): void {
+    lockArray(this.#state);
+  }
+
   [restore](): void {
     restoreArray(this.#state);
+  }
+
+  [unlock](): void {
+    this.#state.locked = false;
   }
 }
 

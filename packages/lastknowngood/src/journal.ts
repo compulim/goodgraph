@@ -31,6 +31,8 @@ class Journal<K, V> {
    * Only available if iteration order is kept on restore.
    */
   #appended: Set<K> | undefined;
+  /** Modifications, checkpoint, and restore are disallowed. */
+  #locked = false;
   /** Iteration order of the store is different from `#order` and must be fixed before the next iteration. */
   #needsReorder = false;
   #operations: NativeOperations<K, V>;
@@ -41,6 +43,27 @@ class Journal<K, V> {
   /** The `Map` or `Set`, entries are stored in its internal slot. */
   #store: object;
 
+  /** Throws if the journal is locked, must be called before any modifications. */
+  assertUnlocked(): void {
+    if (this.#locked) {
+      throw new TypeError('Cannot modify a locked object, call unlock() first.');
+    }
+  }
+
+  /** Disallows modifications, checkpoint, and restore. Throws if there are changes since the last checkpoint or restore. */
+  lock(): void {
+    if (this.#original.size) {
+      throw new TypeError('Cannot lock an object with unchecked changes, call checkpoint() or restore() first.');
+    }
+
+    this.#locked = true;
+  }
+
+  /** Allows modifications, checkpoint, and restore. */
+  unlock(): void {
+    this.#locked = false;
+  }
+
   /** Saves the checkpointed value of the key, only on its first change since the last checkpoint or restore. */
   #save(key: K, value: V | typeof ABSENT): void {
     this.#original.has(key) || this.#original.set(key, value);
@@ -48,6 +71,8 @@ class Journal<K, V> {
 
   /** Inserts or updates the key, an existing key keeps its position. */
   write(key: K, value: V): void {
+    this.assertUnlocked();
+
     const operations = this.#operations;
     const store = this.#store;
 
@@ -69,6 +94,8 @@ class Journal<K, V> {
 
   /** Returns `true` if the key existed and has been removed, otherwise, `false`. */
   remove(key: K): boolean {
+    this.assertUnlocked();
+
     const operations = this.#operations;
     const store = this.#store;
 
@@ -85,6 +112,8 @@ class Journal<K, V> {
 
   /** Removes all keys, O(n). */
   removeAll(): void {
+    this.assertUnlocked();
+
     const operations = this.#operations;
     const store = this.#store;
 
@@ -95,6 +124,8 @@ class Journal<K, V> {
 
   /** Saves all changes, O(changes). */
   checkpoint(): void {
+    this.assertUnlocked();
+
     const appended = this.#appended;
     const operations = this.#operations;
     const order = this.#order;
@@ -129,6 +160,8 @@ class Journal<K, V> {
    * the next iteration, which is O(n) by itself.
    */
   restore(): void {
+    this.assertUnlocked();
+
     const appended = this.#appended;
     const operations = this.#operations;
     const original = this.#original;

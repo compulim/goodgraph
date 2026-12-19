@@ -1,5 +1,5 @@
 import { Journal, type NativeOperations } from './journal.ts';
-import { checkpoint, restore } from './symbol.ts';
+import { checkpoint, lock, restore, unlock } from './symbol.ts';
 
 // Original methods are used to modify the internal slot of the set, bypassing the overrides.
 const { add: setAdd, clear: setClear, delete: setDelete, forEach: setForEach, has: setHas } = Set.prototype;
@@ -114,10 +114,18 @@ class UnorderedSet<T> extends Set<T> {
     this.#journal.checkpoint();
   }
 
+  [lock](): void {
+    this.#journal.lock();
+  }
+
   [restore](): void {
     this.#journal.restore();
     // eslint-disable-next-line @typescript-eslint/no-use-before-define
     this instanceof StrictOrderedSet && this.#journal.reorder();
+  }
+
+  [unlock](): void {
+    this.#journal.unlock();
   }
 }
 
