@@ -1,14 +1,4 @@
-import {
-  checkpointJournal,
-  createJournal,
-  remove,
-  removeAll,
-  reorder,
-  restoreJournal,
-  write,
-  type Journal,
-  type NativeOperations
-} from './journal.ts';
+import { Journal, type NativeOperations } from './journal.ts';
 import { checkpoint, restore } from './symbol.ts';
 
 // Original methods are used to modify the internal slot of the set, bypassing the overrides.
@@ -47,87 +37,87 @@ class UnorderedSet<T> extends Set<T> {
     }
 
     // eslint-disable-next-line @typescript-eslint/no-use-before-define
-    this.#journal = createJournal(this, operations as NativeOperations<T, true>, this instanceof OrderedSet);
+    this.#journal = new Journal(this, operations as NativeOperations<T, true>, this instanceof OrderedSet);
   }
 
   #journal: Journal<T, true>;
 
   override add(value: T): this {
-    write(this.#journal, value, true);
+    this.#journal.write(value, true);
 
     return this;
   }
 
   override clear(): void {
-    removeAll(this.#journal);
+    this.#journal.removeAll();
   }
 
   override delete(value: T): boolean {
-    return remove(this.#journal, value);
+    return this.#journal.remove(value);
   }
 
   override entries(): SetIterator<[T, T]> {
-    reorder(this.#journal);
+    this.#journal.reorder();
 
     return super.entries();
   }
 
   override forEach(callbackfn: (value: T, value2: T, set: Set<T>) => void, thisArg?: unknown): void {
-    reorder(this.#journal);
+    this.#journal.reorder();
     super.forEach(callbackfn, thisArg);
   }
 
   override keys(): SetIterator<T> {
-    reorder(this.#journal);
+    this.#journal.reorder();
 
     return super.keys();
   }
 
   override values(): SetIterator<T> {
-    reorder(this.#journal);
+    this.#journal.reorder();
 
     return super.values();
   }
 
   override [Symbol.iterator](): SetIterator<T> {
-    reorder(this.#journal);
+    this.#journal.reorder();
 
     return super[Symbol.iterator]();
   }
 
   // Results of these set methods are ordered by this set.
   override difference<U>(other: ReadonlySetLike<U>): Set<T> {
-    reorder(this.#journal);
+    this.#journal.reorder();
 
     return super.difference(other);
   }
 
   override intersection<U>(other: ReadonlySetLike<U>): Set<T & U> {
-    reorder(this.#journal);
+    this.#journal.reorder();
 
     return super.intersection(other);
   }
 
   override symmetricDifference<U>(other: ReadonlySetLike<U>): Set<T | U> {
-    reorder(this.#journal);
+    this.#journal.reorder();
 
     return super.symmetricDifference(other);
   }
 
   override union<U>(other: ReadonlySetLike<U>): Set<T | U> {
-    reorder(this.#journal);
+    this.#journal.reorder();
 
     return super.union(other);
   }
 
   [checkpoint](): void {
-    checkpointJournal(this.#journal);
+    this.#journal.checkpoint();
   }
 
   [restore](): void {
-    restoreJournal(this.#journal);
+    this.#journal.restore();
     // eslint-disable-next-line @typescript-eslint/no-use-before-define
-    this instanceof StrictOrderedSet && reorder(this.#journal);
+    this instanceof StrictOrderedSet && this.#journal.reorder();
   }
 }
 

@@ -1,14 +1,4 @@
-import {
-  checkpointJournal,
-  createJournal,
-  remove,
-  removeAll,
-  reorder,
-  restoreJournal,
-  write,
-  type Journal,
-  type NativeOperations
-} from './journal.ts';
+import { Journal, type NativeOperations } from './journal.ts';
 import { checkpoint, restore } from './symbol.ts';
 
 // Original methods are used to modify the internal slot of the map, bypassing the overrides.
@@ -59,27 +49,27 @@ class UnorderedMap<K, V> extends Map<K, V> {
     }
 
     // eslint-disable-next-line @typescript-eslint/no-use-before-define
-    this.#journal = createJournal(this, operations as NativeOperations<K, V>, this instanceof OrderedMap);
+    this.#journal = new Journal(this, operations as NativeOperations<K, V>, this instanceof OrderedMap);
   }
 
   #journal: Journal<K, V>;
 
   override clear(): void {
-    removeAll(this.#journal);
+    this.#journal.removeAll();
   }
 
   override delete(key: K): boolean {
-    return remove(this.#journal, key);
+    return this.#journal.remove(key);
   }
 
   override entries(): MapIterator<[K, V]> {
-    reorder(this.#journal);
+    this.#journal.reorder();
 
     return super.entries();
   }
 
   override forEach(callbackfn: (value: V, key: K, map: Map<K, V>) => void, thisArg?: unknown): void {
-    reorder(this.#journal);
+    this.#journal.reorder();
     super.forEach(callbackfn, thisArg);
   }
 
@@ -88,7 +78,7 @@ class UnorderedMap<K, V> extends Map<K, V> {
       return mapGet.call(this, key) as V;
     }
 
-    write(this.#journal, key, defaultValue);
+    this.#journal.write(key, defaultValue);
 
     return defaultValue;
   }
@@ -107,43 +97,43 @@ class UnorderedMap<K, V> extends Map<K, V> {
     const value = callback(normalizedKey);
 
     // The callback may have modified the map, the computed value always overwrites.
-    write(this.#journal, normalizedKey, value);
+    this.#journal.write(normalizedKey, value);
 
     return value;
   }
 
   override keys(): MapIterator<K> {
-    reorder(this.#journal);
+    this.#journal.reorder();
 
     return super.keys();
   }
 
   override set(key: K, value: V): this {
-    write(this.#journal, key, value);
+    this.#journal.write(key, value);
 
     return this;
   }
 
   override values(): MapIterator<V> {
-    reorder(this.#journal);
+    this.#journal.reorder();
 
     return super.values();
   }
 
   override [Symbol.iterator](): MapIterator<[K, V]> {
-    reorder(this.#journal);
+    this.#journal.reorder();
 
     return super[Symbol.iterator]();
   }
 
   [checkpoint](): void {
-    checkpointJournal(this.#journal);
+    this.#journal.checkpoint();
   }
 
   [restore](): void {
-    restoreJournal(this.#journal);
+    this.#journal.restore();
     // eslint-disable-next-line @typescript-eslint/no-use-before-define
-    this instanceof StrictOrderedMap && reorder(this.#journal);
+    this instanceof StrictOrderedMap && this.#journal.reorder();
   }
 }
 
