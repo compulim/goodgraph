@@ -50,6 +50,42 @@ scenario(
 );
 
 scenario(
+  'length coercions with different results must throw RangeError like native arrays',
+  bdd => {
+    bdd
+      .given('an array with [1, 2, 3] and a length which coerces to 0 first, then 1', () => {
+        let calls = 0;
+
+        return {
+          array: LastKnownGoodArray.of(1, 2, 3),
+          length: {
+            valueOf() {
+              return calls++ === 0 ? 0 : 1;
+            }
+          } as unknown as number
+        };
+      })
+      .when.oneOf<unknown>([
+        [
+          'length is assigned',
+          ({ array, length }) =>
+            catchError(() => {
+              array.length = length;
+            })
+        ],
+        [
+          'length is defined via Object.defineProperty()',
+          ({ array, length }) => catchError(() => Object.defineProperty(array, 'length', { value: length }))
+        ]
+      ])
+      .then('should throw RangeError', (_, error) => assert.ok(error instanceof RangeError))
+      .and('should have values [1, 2, 3]', ({ array }) => assert.deepEqual([...array], [1, 2, 3]))
+      .and('should have no changes', ({ array }) => assert.equal(hasChanges(array), false));
+  },
+  NodeTest
+);
+
+scenario(
   'changes reverted manually are still changes',
   bdd => {
     bdd
