@@ -116,9 +116,23 @@ for (const [name, create] of mapVariants) {
             return map;
           })
           .when('it is read', () => {})
-          .then('getOrInsert() of an existing key should return the value', map =>
-            assert.equal(map.getOrInsert('a', 2), 1)
+          .then('getOrInsert() of an existing key should throw', map =>
+            assert.throws(() => map.getOrInsert('a', 2), TypeError)
           )
+          .and('getOrInsertComputed() of an existing key should throw without calling the callback', map => {
+            let called = false;
+
+            assert.throws(
+              () =>
+                map.getOrInsertComputed('a', () => {
+                  called = true;
+
+                  return 2;
+                }),
+              TypeError
+            );
+            assert.equal(called, false);
+          })
           .and('getOrInsert() of a missing key should throw', map =>
             assert.throws(() => map.getOrInsert('b', 2), TypeError)
           )

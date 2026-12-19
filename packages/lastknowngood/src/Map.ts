@@ -74,6 +74,8 @@ class UnorderedMap<K, V> extends Map<K, V> {
   }
 
   override getOrInsert(key: K, defaultValue: V): V {
+    this.#journal.assertUnlocked();
+
     if (mapHas.call(this, key)) {
       return mapGet.call(this, key) as V;
     }
@@ -88,12 +90,12 @@ class UnorderedMap<K, V> extends Map<K, V> {
       throw new TypeError('Callback is not a function.');
     }
 
+    // Throws before calling the callback.
+    this.#journal.assertUnlocked();
+
     if (mapHas.call(this, key)) {
       return mapGet.call(this, key) as V;
     }
-
-    // Throws before calling the callback.
-    this.#journal.assertUnlocked();
 
     // Same as `Map.prototype.getOrInsertComputed`, `-0` is normalized before calling the callback.
     const normalizedKey = (Object.is(key, -0) ? 0 : key) as K;
