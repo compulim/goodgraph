@@ -1,14 +1,16 @@
 /// <reference types="node" />
 
 // Regression tests: created in response to review comments or bugs found in self-review.
+// Scenarios passed with `NodeTestTodo` are known bugs which are not fixed yet, they are reported but do not fail the run.
 
 import { scenario } from '@testduet/given-when-then';
 import assert from 'node:assert';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { LastKnownGoodArray } from './Array.ts';
-import { hasChanges, isLocked, lock } from './checkpoint.ts';
+import { hasChanges, isLocked, lock, restore } from './checkpoint.ts';
 
 const NodeTest = { afterEach, beforeEach, describe, it };
+const NodeTestTodo = { afterEach, beforeEach, describe: describe.todo, it };
 
 /** Calls the function and returns the error thrown, or `undefined` if it did not throw. */
 function catchError(fn: () => unknown): unknown {
@@ -275,4 +277,106 @@ scenario(
       .then('should have values [1, 1]', (_, values) => assert.deepEqual(values, [1, 1]));
   },
   NodeTest
+);
+
+/** Creates a subclass which exposes its instance during construction. */
+function createExposingSubArray() {
+  const exposed: { destination?: LastKnownGoodArray<number> | undefined } = {};
+
+  class SubArray extends LastKnownGoodArray<number> {
+    constructor() {
+      super();
+
+      exposed.destination = this;
+    }
+  }
+
+  return { exposed, SubArray };
+}
+
+scenario(
+  'from() must throw when the destination is locked during initialization',
+  bdd => {
+    bdd
+      .given('a subclass which exposes its instance during construction', createExposingSubArray)
+      .when('from() is called with a mapper which locks the destination', ({ exposed, SubArray }) =>
+        catchError(() =>
+          SubArray.from([1], (value: number) => {
+            exposed.destination && lock(exposed.destination);
+
+            return value;
+          })
+        )
+      )
+      .then('should throw', (_, error) => assert.ok(error instanceof Error))
+      .and('the destination should have no values', ({ exposed }) =>
+        assert.deepEqual(exposed.destination && [...exposed.destination], [])
+      );
+  },
+  NodeTestTodo
+);
+
+scenario(
+  'from() must track elements written before a mapper throws',
+  bdd => {
+    bdd
+      .given('a subclass which exposes its instance during construction', createExposingSubArray)
+      .when('from() is called with a mapper which throws on the second element', ({ exposed, SubArray }) => {
+        const error = catchError(() =>
+          SubArray.from([1, 2], (value: number, index: number) => {
+            if (index) {
+              throw new Error('Mapper failed.');
+            }
+
+            return value;
+          })
+        );
+
+        const { destination } = exposed;
+        const changed = destination && hasChanges(destination);
+
+        destination && restore(destination);
+
+        return { changed, error, values: destination && [...destination] };
+      })
+      .then('should throw', (_, { error }) => assert.ok(error instanceof Error))
+      .and('the destination should have changes', (_, { changed }) => assert.equal(changed, true))
+      .and('restore() should undo the written elements', (_, { values }) => assert.deepEqual(values, []));
+  },
+  NodeTestTodo
+);
+
+scenario(
+  'from() must not close the iterator when reading the yielded value throws like Array.from()',
+  bdd => {
+    bdd
+      .given('an iterable whose result value getter throws and which counts return() calls', () => {
+        const counter = { closed: 0 };
+
+        const iterable: Iterable<number> = {
+          [Symbol.iterator]: () => ({
+            next: () =>
+              ({
+                done: false,
+                get value(): number {
+                  throw new Error('Cannot read value.');
+                }
+              }) as IteratorResult<number>,
+            return() {
+              counter.closed++;
+
+              return { done: true, value: undefined };
+            }
+          })
+        };
+
+        return { counter, iterable };
+      })
+      .when('from() is called', ({ iterable }) => catchError(() => LastKnownGoodArray.from(iterable)))
+      .then('should throw the error from the value getter', (_, error) =>
+        assert.equal((error as Error | undefined)?.message, 'Cannot read value.')
+      )
+      .and('should not close the iterator', ({ counter }) => assert.equal(counter.closed, 0));
+  },
+  NodeTestTodo
 );
