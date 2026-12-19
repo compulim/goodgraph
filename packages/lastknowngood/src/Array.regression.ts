@@ -1,16 +1,14 @@
 /// <reference types="node" />
 
 // Regression tests: created in response to review comments or bugs found in self-review.
-// Scenarios passed with `NodeTestTodo` are known bugs which are not fixed yet, they are reported but do not fail the run.
 
 import { scenario } from '@testduet/given-when-then';
 import assert from 'node:assert';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { LastKnownGoodArray } from './Array.ts';
-import { hasChanges, isLocked, lock, restore } from './checkpoint.ts';
+import { checkpoint, hasChanges, isLocked, lock, restore, unlock } from './checkpoint.ts';
 
 const NodeTest = { afterEach, beforeEach, describe, it };
-const NodeTestTodo = { afterEach, beforeEach, describe: describe.todo, it };
 
 /** Calls the function and returns the error thrown, or `undefined` if it did not throw. */
 function catchError(fn: () => unknown): unknown {
@@ -295,34 +293,48 @@ function createExposingSubArray() {
 }
 
 scenario(
-  'from() must throw when the destination is locked during initialization',
+  'checkpoint operations must throw during initialization by from()',
   bdd => {
     bdd
       .given('a subclass which exposes its instance during construction', createExposingSubArray)
-      .when('from() is called with a mapper which locks the destination', ({ exposed, SubArray }) =>
-        catchError(() =>
-          SubArray.from([1], (value: number) => {
-            exposed.destination && lock(exposed.destination);
+      .when.oneOf<{ error: unknown; values: unknown[] | undefined }>(
+        (
+          [
+            ['checkpoint', checkpoint],
+            ['hasChanges', hasChanges],
+            ['isLocked', isLocked],
+            ['lock', lock],
+            ['restore', restore],
+            ['unlock', unlock]
+          ] as const
+        ).map(([name, operation]) => [
+          `from() is called with a mapper which calls ${name}() on the destination`,
+          ({ exposed, SubArray }) => {
+            const error = catchError(() =>
+              SubArray.from([1], (value: number) => {
+                exposed.destination && operation(exposed.destination);
 
-            return value;
-          })
-        )
+                return value;
+              })
+            );
+
+            return { error, values: exposed.destination && [...exposed.destination] };
+          }
+        ])
       )
-      .then('should throw', (_, error) => assert.ok(error instanceof Error))
-      .and('the destination should have no values', ({ exposed }) =>
-        assert.deepEqual(exposed.destination && [...exposed.destination], [])
-      );
+      .then('should throw TypeError', (_, { error }) => assert.ok(error instanceof TypeError))
+      .and('the destination should have no values', (_, { values }) => assert.deepEqual(values, []));
   },
-  NodeTestTodo
+  NodeTest
 );
 
 scenario(
-  'from() must track elements written before a mapper throws',
+  'an object not fully initialized by from() must not be a valid checkpoint target',
   bdd => {
     bdd
       .given('a subclass which exposes its instance during construction', createExposingSubArray)
       .when('from() is called with a mapper which throws on the second element', ({ exposed, SubArray }) => {
-        const error = catchError(() =>
+        catchError(() =>
           SubArray.from([1, 2], (value: number, index: number) => {
             if (index) {
               throw new Error('Mapper failed.');
@@ -332,18 +344,16 @@ scenario(
           })
         );
 
-        const { destination } = exposed;
-        const changed = destination && hasChanges(destination);
-
-        destination && restore(destination);
-
-        return { changed, error, values: destination && [...destination] };
+        return exposed.destination;
       })
-      .then('should throw', (_, { error }) => assert.ok(error instanceof Error))
-      .and('the destination should have changes', (_, { changed }) => assert.equal(changed, true))
-      .and('restore() should undo the written elements', (_, { values }) => assert.deepEqual(values, []));
+      .then('hasChanges() should throw TypeError', (_, destination) =>
+        assert.throws(() => destination && hasChanges(destination), TypeError)
+      )
+      .and('restore() should throw TypeError', (_, destination) =>
+        assert.throws(() => destination && restore(destination), TypeError)
+      );
   },
-  NodeTestTodo
+  NodeTest
 );
 
 scenario(
@@ -378,5 +388,5 @@ scenario(
       )
       .and('should not close the iterator', ({ counter }) => assert.equal(counter.closed, 0));
   },
-  NodeTestTodo
+  NodeTest
 );

@@ -9,6 +9,8 @@ type ArrayState = {
   floor: number;
   /** Existing indices in ascending order, taken on the first large truncation since the last checkpoint or restore. */
   indices: number[] | undefined;
+  /** Being filled by `from()` or `of()`, stays `true` if filling failed, i.e. the object is not a valid checkpoint target. */
+  initializing: boolean;
   /** Modifications, checkpoint, and restore are disallowed. */
   locked: boolean;
   /** Checkpointed values of elements which were changed since the last checkpoint or restore, `ABSENT` marks a hole. */
@@ -70,6 +72,13 @@ function assertIndex(key: string | symbol): number {
 function assertUnlocked({ locked }: ArrayState): void {
   if (locked) {
     throw new TypeError('Cannot modify a locked object, call unlock() first.');
+  }
+}
+
+/** Throws if the array is not fully initialized by `from()` or `of()`, must be called by all checkpoint operations. */
+function assertInitialized({ initializing }: ArrayState): void {
+  if (initializing) {
+    throw new TypeError('Cannot use an object which is not fully initialized as a checkpoint target.');
   }
 }
 
@@ -257,6 +266,7 @@ class ProxiedArray<T> extends globalThis.Array<T> {
       checkpointLength: this.length,
       floor: this.length,
       indices: undefined,
+      initializing: false,
       locked: false,
       saved: new Map(),
       target: this
@@ -354,9 +364,12 @@ class LastKnownGoodArray<T> extends ProxiedArray<T> {
             return index;
           }
 
+          // Same as `Array.from()`: the iterator is not closed if reading the value throws.
+          const { value } = result;
+
           try {
             // Same as `Array.from()`: writes each element before mapping the next.
-            write(index, mapfn ? Reflect.apply(mapfn, thisArg, [result.value, index]) : result.value);
+            write(index, mapfn ? Reflect.apply(mapfn, thisArg, [value, index]) : value);
           } catch (error) {
             // Same as `Array.from()`: closes the iterator on abrupt completion, the original error wins.
             try {
@@ -429,7 +442,11 @@ class LastKnownGoodArray<T> extends ProxiedArray<T> {
       return array;
     }
 
-    const { target } = array.#state;
+    const state = array.#state;
+    const { target } = state;
+
+    // Checkpoint operations throw until filled, a failed fill leaves the object permanently invalid as a target.
+    state.initializing = true;
 
     // Fast path: this class does not define index setters, assignment is cheaper than defining. Subclass could define
     // index setters (e.g. `set 0(value) {}`), assigning would invoke them with the raw target as `this` and leave a
@@ -443,7 +460,8 @@ class LastKnownGoodArray<T> extends ProxiedArray<T> {
     );
 
     // Elements were written directly, the traps did not mark them as changes.
-    reset(array.#state);
+    reset(state);
+    state.initializing = false;
 
     return array;
   }
@@ -505,26 +523,32 @@ class LastKnownGoodArray<T> extends ProxiedArray<T> {
   }
 
   [checkpoint](): void {
+    assertInitialized(this.#state);
     checkpointArray(this.#state);
   }
 
   [hasChanges](): boolean {
+    assertInitialized(this.#state);
     return isDirty(this.#state);
   }
 
   [isLocked](): boolean {
+    assertInitialized(this.#state);
     return this.#state.locked;
   }
 
   [lock](): void {
+    assertInitialized(this.#state);
     lockArray(this.#state);
   }
 
   [restore](): void {
+    assertInitialized(this.#state);
     restoreArray(this.#state);
   }
 
   [unlock](): void {
+    assertInitialized(this.#state);
     this.#state.locked = false;
   }
 }
