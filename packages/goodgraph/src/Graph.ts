@@ -1,5 +1,5 @@
 import { BinSort } from 'binsort';
-import { Symbol as UndoableSymbol, UndoableUnorderedMap } from '@compulim/undoability';
+import { checkpoint, restore, UnorderedMap } from '@compulim/lastknowngood';
 import { boolean, literal, object, optional, parse, type InferInput } from 'valibot';
 import assertAtIdNotUsed from './assertion/immediate/assertAtIdNotUsed.ts';
 import assertAtTypeNotEmpty from './assertion/postEdit/assertAtTypeNotEmpty.ts';
@@ -190,13 +190,13 @@ class Graph extends EventTarget {
   }
 
   /** Maps "identifier" (alias) to "@id". */
-  #identifierAliasMap = new UndoableUnorderedMap<NodeIdentifier, NodeIdentifier>();
+  #identifierAliasMap = new UnorderedMap<NodeIdentifier, NodeIdentifier>();
   /**
    * Maps "@id" of a node to the number of nodes referencing it via node reference (blank node) of custom properties.
    *
    * Deleting a node which is still referenced fails the transaction, it is cheap to check without scanning other nodes.
    */
-  #incomingReferenceCounts = new UndoableUnorderedMap<NodeIdentifier, number>();
+  #incomingReferenceCounts = new UnorderedMap<NodeIdentifier, number>();
   /** Next tie-breaker of sorted lists of children, increasing only, it is not restored on rollback. */
   #nextSortedPartSequence = 0;
   #nodeOwner: NodeOwner;
@@ -205,9 +205,9 @@ class Graph extends EventTarget {
    *
    * Values are never modified in-place, they are replaced, so they are restored with the map on rollback.
    */
-  #outgoingReferences = new UndoableUnorderedMap<NodeIdentifier, ReadonlySet<NodeIdentifier>>();
+  #outgoingReferences = new UnorderedMap<NodeIdentifier, ReadonlySet<NodeIdentifier>>();
   /** Maps "@id" to graph entry. */
-  #store = new UndoableUnorderedMap<NodeIdentifier, GraphEntry>();
+  #store = new UnorderedMap<NodeIdentifier, GraphEntry>();
   /** State of the current `edit()`, `undefined` if not editing. */
   #transaction: TransactionState | undefined;
 
@@ -266,7 +266,7 @@ class Graph extends EventTarget {
       this.#finalizeTransaction(state);
     } catch (error) {
       for (const node of state.dirtyNodes) {
-        nodeCommit(node, UndoableSymbol.restore);
+        nodeCommit(node, 'restore');
       }
 
       const { sortedPartsJournal } = state;
@@ -277,10 +277,10 @@ class Graph extends EventTarget {
         added ? deleteSortedPart(sortedParts, part) : addSortedPart(sortedParts, part);
       }
 
-      this.#identifierAliasMap[UndoableSymbol.restore]();
-      this.#incomingReferenceCounts[UndoableSymbol.restore]();
-      this.#outgoingReferences[UndoableSymbol.restore]();
-      this.#store[UndoableSymbol.restore]();
+      restore(this.#identifierAliasMap);
+      restore(this.#incomingReferenceCounts);
+      restore(this.#outgoingReferences);
+      restore(this.#store);
 
       throw error;
     } finally {
@@ -289,13 +289,13 @@ class Graph extends EventTarget {
 
     // Transactor returned and assertions passed, checkpoint all affected nodes and data structure.
     for (const node of state.dirtyNodes) {
-      nodeCommit(node, UndoableSymbol.checkpoint);
+      nodeCommit(node, 'checkpoint');
     }
 
-    this.#identifierAliasMap[UndoableSymbol.checkpoint]();
-    this.#incomingReferenceCounts[UndoableSymbol.checkpoint]();
-    this.#outgoingReferences[UndoableSymbol.checkpoint]();
-    this.#store[UndoableSymbol.checkpoint]();
+    checkpoint(this.#identifierAliasMap);
+    checkpoint(this.#incomingReferenceCounts);
+    checkpoint(this.#outgoingReferences);
+    checkpoint(this.#store);
 
     const { affectedNodeIdentifiers } = state;
 

@@ -1,4 +1,8 @@
-import { createUndoableArray, Symbol as UndoableSymbol, type UndoableArray } from '@compulim/undoability';
+import {
+  Array as LastKnownGoodArray,
+  checkpoint as checkpointArray,
+  restore as restoreArray
+} from '@compulim/lastknowngood';
 import { forEachArrayElement, toIndex } from './forEachArrayElement.ts';
 import { type JSONLiteral } from './schema/JSONLiteral.ts';
 import { type NodeIdentifier } from './schema/NodeIdentifier.ts';
@@ -8,17 +12,17 @@ import { isUnownedElement, toCustomPropertyElement, toOwnedElement } from './toC
 type CustomPropertyValue = boolean | number | string | JSONLiteral | NodeReference;
 
 type CustomPropertyArray = {
-  /** Internal undoable array, writes are not validated, objects could be unfrozen until `ownObjects()`. */
-  readonly array: UndoableArray<CustomPropertyValue>;
+  /** Internal last known good array, writes are not validated, objects could be unfrozen until `ownObjects()`. */
+  readonly array: LastKnownGoodArray<CustomPropertyValue>;
   /** Saves all changes made to the array. */
   readonly checkpoint: () => void;
-  /** Removes holes and `undefined` from the array, writes go through the internal undoable array. */
+  /** Removes holes and `undefined` from the array, writes go through the internal last known good array. */
   readonly compact: () => void;
   /** Exposed to userland, element types are validated immediately and atomically, holes and `undefined` are allowed. */
   readonly exposed: CustomPropertyValue[];
   /**
    * Validates node references and JSON literals again and replaces unfrozen ones by frozen copies, writes go through the
-   * internal undoable array. Throws if any of them became invalid after written, or "@value" of any JSON literal is not
+   * internal last known good array. Throws if any of them became invalid after written, or "@value" of any JSON literal is not
    * JSON-serializable.
    */
   readonly ownObjects: () => void;
@@ -27,7 +31,7 @@ type CustomPropertyArray = {
 };
 
 type CustomPropertyArrayState = {
-  readonly array: UndoableArray<CustomPropertyValue>;
+  readonly array: LastKnownGoodArray<CustomPropertyValue>;
   /** "@id" of the node owning the custom property. */
   readonly atId: NodeIdentifier;
   readonly key: string;
@@ -77,7 +81,7 @@ function toElement(state: CustomPropertyArrayState, value: unknown): CustomPrope
  * elements, they are replaced by validated elements, e.g. node reference is copied. Missing arguments are treated as
  * `undefined`, e.g. `fill()` fills with `undefined`, which flags the array.
  *
- * The native method runs on the internal undoable array, transient states (e.g. holes during `splice()`) are not
+ * The native method runs on the internal last known good array, transient states (e.g. holes during `splice()`) are not
  * observable, and the method never throws halfway through, so the call is atomic.
  */
 function createMutator(native: Mutator, start: number, end: number): Mutator {
@@ -138,7 +142,7 @@ const MUTATORS: ReadonlyMap<PropertyKey, Mutator> = new Map([
 ]);
 
 /**
- * Creates an array of a custom property, which is an undoable array wrapped by a proxy exposed to userland.
+ * Creates an array of a custom property, which is a last known good array wrapped by a proxy exposed to userland.
  *
  * Every write to the exposed array calls `onWrite()` first, which should throw if the array is not writable.
  *
@@ -164,7 +168,7 @@ function createCustomPropertyArray(
   values: readonly CustomPropertyValue[],
   onWrite: () => void
 ): CustomPropertyArray {
-  const array = createUndoableArray<CustomPropertyValue>(values);
+  const array = LastKnownGoodArray.from<CustomPropertyValue>(values);
   const state: CustomPropertyArrayState = {
     array,
     atId,
@@ -174,7 +178,7 @@ function createCustomPropertyArray(
     onWrite
   };
 
-  // 2 layers of traps: this proxy validates, the undoable array saves changes, then they are applied to the array.
+  // 2 layers of traps: this proxy validates, the last known good array saves changes, then they are applied to the array.
   const exposed: CustomPropertyValue[] = new Proxy(array, {
     defineProperty(target, property, descriptor) {
       onWrite();
@@ -204,7 +208,7 @@ function createCustomPropertyArray(
         }
       }
 
-      // Other properties are rejected by the undoable array.
+      // Other properties are rejected by the last known good array.
       return Reflect.defineProperty(target, property, descriptor);
     },
     deleteProperty(target, property) {
@@ -247,7 +251,7 @@ function createCustomPropertyArray(
         }
       }
 
-      // Other properties are rejected by the undoable array.
+      // Other properties are rejected by the last known good array.
       return Reflect.set(target, property, value);
     },
     setPrototypeOf() {
@@ -264,7 +268,7 @@ function createCustomPropertyArray(
 
     let nextIndex = 0;
 
-    // Elements are moved forward in-place, never beyond the current index, writes are journaled by the undoable array.
+    // Elements are moved forward in-place, never beyond the current index, writes are journaled by the last known good array.
     forEachArrayElement(array, (value, index) => {
       if (typeof value !== 'undefined') {
         index === nextIndex || (array[nextIndex] = value);
@@ -290,11 +294,11 @@ function createCustomPropertyArray(
   };
 
   const checkpoint = (): void => {
-    array[UndoableSymbol.checkpoint]();
+    checkpointArray(array);
   };
 
   const restore = (): void => {
-    array[UndoableSymbol.restore]();
+    restoreArray(array);
     // Arrays are compacted and frozen when checkpointed.
     state.mayHaveHoles = false;
     state.mayHaveUnownedObject = false;

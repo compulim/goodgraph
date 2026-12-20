@@ -397,7 +397,7 @@ const scenarios: readonly Scenario[] = [
       }
   },
   {
-    // Nodes are kept in an undoable unordered map, restoring a deleted node does not rebuild the map.
+    // Nodes are kept in an `UnorderedMap`, restoring a deleted node does not rebuild the map.
     name: 'Delete a child and roll back',
     setup:
       ({ controller }) =>

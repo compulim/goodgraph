@@ -1,4 +1,4 @@
-import { Symbol as UndoableSymbol } from '@compulim/undoability';
+import { checkpoint, hasChanges, restore } from '@compulim/lastknowngood';
 import { scenario } from '@testduet/given-when-then';
 import { expect } from 'expect';
 import { afterEach, beforeEach, describe, it } from 'node:test';
@@ -110,7 +110,7 @@ scenario(
       .and('should call onWrite()', subject => expect(subject.writeCount).toBeGreaterThan(0))
 
       .when('the internal array is restored', ({ array, exposed }) => {
-        array[UndoableSymbol.restore]();
+        restore(array);
 
         return exposed;
       })
@@ -210,7 +210,7 @@ scenario(
       .then('should throw', (_, { error, errorType }) => expect(error).toBeInstanceOf(errorType))
       .and('should not modify the array', ({ exposed }) => expectSameAsArray(exposed, INITIAL_VALUES))
       .and('should not modify the internal array', ({ array }) => expectSameAsArray(array, INITIAL_VALUES))
-      .and('should have nothing to restore', ({ array }) => expect(array[UndoableSymbol.restore]()).toBe(false));
+      .and('should have nothing to restore', ({ array }) => expect(hasChanges(array)).toBe(false));
   },
   facility
 );
@@ -425,7 +425,7 @@ scenario(
         const subject = createSubject();
 
         subject.exposed.push('d');
-        subject.array[UndoableSymbol.checkpoint]();
+        checkpoint(subject.array);
 
         return subject;
       })
@@ -439,10 +439,14 @@ scenario(
         exposed.reverse();
         captureError(() => exposed.push({} as string));
 
-        return array[UndoableSymbol.restore]();
+        const changed = hasChanges(array);
+
+        restore(array);
+
+        return changed;
       })
 
-      .then('should return true', (_, result) => expect(result).toBe(true))
+      .then('should have changes before restore', (_, changed) => expect(changed).toBe(true))
       .and('should restore to the checkpoint', ({ exposed }) => expectSameAsArray(exposed, ['a', 'b', 'c', 'd']));
   },
   facility
@@ -505,7 +509,7 @@ scenario(
       .and('should not call onWrite()', (subject, { writeCount }) => expect(subject.writeCount).toBe(writeCount))
 
       .when('the internal array is restored', ({ array, exposed }) => {
-        array[UndoableSymbol.restore]();
+        restore(array);
 
         return exposed;
       })
@@ -522,7 +526,7 @@ scenario(
       .given('an array of "a", "b", "c" checkpointed', () => {
         const subject = createSubject();
 
-        subject.array[UndoableSymbol.checkpoint]();
+        checkpoint(subject.array);
 
         return subject;
       })
@@ -532,16 +536,16 @@ scenario(
           name,
           ({ array, compact, exposed }) => {
             operation(exposed);
-            array[UndoableSymbol.checkpoint]();
+            checkpoint(array);
 
             compact();
 
-            return array[UndoableSymbol.restore]();
+            return hasChanges(array);
           }
         ])
       )
 
-      .then('should not modify the array', (_, restored) => expect(restored).toBe(false));
+      .then('should not modify the array', (_, changed) => expect(changed).toBe(false));
   },
   facility
 );
@@ -635,7 +639,7 @@ scenario(
         expectSameAsArray(exposed, expected);
       })
       .and('should restore', ({ array, exposed }) => {
-        array[UndoableSymbol.restore]();
+        restore(array);
 
         expectSameAsArray(exposed, INITIAL_VALUES);
       });
