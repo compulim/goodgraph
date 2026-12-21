@@ -1,4 +1,4 @@
-import { checkpoint, hasChanges, restore } from '@compulim/lastknowngood';
+import { checkpoint, hasChanges, restore } from 'lastknowngood';
 import { scenario } from '@testduet/given-when-then';
 import { expect } from 'expect';
 import { afterEach, beforeEach, describe, it } from 'node:test';
