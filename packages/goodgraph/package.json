@@ -79,8 +79,8 @@
   "license": "MIT",
   "pinDependencies": {},
   "dependencies": {
-    "binsort": "0.1.0-main.202612180912.74c492d",
-    "lastknowngood": "0.1.0-main.202612210405.1d815e4",
+    "binsort": "0.1.0",
+    "lastknowngood": "0.1.0",
     "valibot": "^1.6.0"
   }
 }
