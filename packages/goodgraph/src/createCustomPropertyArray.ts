@@ -1,8 +1,4 @@
-import {
-  Array as LastKnownGoodArray,
-  checkpoint as checkpointArray,
-  restore as restoreArray
-} from '@compulim/lastknowngood';
+import { Array as LastKnownGoodArray, checkpoint as checkpointArray, restore as restoreArray } from 'lastknowngood';
 import { forEachArrayElement, toIndex } from './forEachArrayElement.ts';
 import { type JSONLiteral } from './schema/JSONLiteral.ts';
 import { type NodeIdentifier } from './schema/NodeIdentifier.ts';

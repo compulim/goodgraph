@@ -1,5 +1,5 @@
 import { BinSort } from 'binsort';
-import { checkpoint, restore, UnorderedMap } from '@compulim/lastknowngood';
+import { checkpoint, restore, UnorderedMap } from 'lastknowngood';
 import { boolean, literal, object, optional, parse, type InferInput } from 'valibot';
 import assertAtIdNotUsed from './assertion/immediate/assertAtIdNotUsed.ts';
 import assertAtTypeNotEmpty from './assertion/postEdit/assertAtTypeNotEmpty.ts';

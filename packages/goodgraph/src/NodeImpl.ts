@@ -1,4 +1,4 @@
-import { checkpoint as checkpointMap, OrderedMap, restore as restoreMap } from '@compulim/lastknowngood';
+import { checkpoint as checkpointMap, OrderedMap, restore as restoreMap } from 'lastknowngood';
 import { is } from 'valibot';
 import assertAtTypeValue from './assertion/immediate/assertAtTypeValue.ts';
 import assertCustomPropertyKey from './assertion/immediate/assertCustomPropertyKey.ts';
