@@ -26,7 +26,6 @@
   "workspaces": [
     "packages/common",
     "packages/test-harness",
-    "packages/undoability",
     "packages/goodgraph",
     "packages/integration-test",
     "packages/pages"
